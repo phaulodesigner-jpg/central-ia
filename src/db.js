@@ -1,0 +1,146 @@
+// Banco de dados: MySQL (Hostinger), Postgres (Supabase) ou SQLite (testes locais).
+const knexLib = require('knex');
+
+function connection() {
+  const client = process.env.DB_CLIENT || 'better-sqlite3';
+  if (client === 'better-sqlite3') {
+    return { client, connection: { filename: process.env.DB_FILE || './dados.sqlite' }, useNullAsDefault: true };
+  }
+  if (client === 'pg') {
+    return { client, connection: process.env.DATABASE_URL, pool: { min: 0, max: 5 } };
+  }
+  return {
+    client: 'mysql2',
+    connection: {
+      host: process.env.DB_HOST || '127.0.0.1',
+      port: Number(process.env.DB_PORT || 3306),
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME,
+      charset: 'utf8mb4',
+    },
+    pool: { min: 0, max: 5 },
+  };
+}
+
+const db = knexLib(connection());
+
+async function table(name, build) {
+  if (!(await db.schema.hasTable(name))) await db.schema.createTable(name, build);
+}
+
+const AGENTES = [
+  ['vendas', 'SDR de IA'], ['vendas', 'Qualificador'], ['vendas', 'Agendador'],
+  ['marketing', 'Gestor de Tráfego'], ['marketing', 'Social Media'],
+  ['financeiro', 'Caixa do Dia'], ['financeiro', 'Cobrança'],
+  ['atendimento', 'Atendente de IA'], ['atendimento', 'Pós-venda'],
+  ['assistente', 'Assistente Pessoal'],
+];
+// Agentes já ligados a integrações reais nesta fase.
+const LIGADOS = new Set(['SDR de IA', 'Qualificador', 'Agendador']);
+
+const CONFIG_PADRAO = `Empresa: (nome da sua empresa)
+O que vendemos: (produto ou serviço)
+Preços: (valores que o SDR pode informar)
+Cliente ideal: (perfil e volume mínimo)
+Horários livres para reunião: (ex.: seg a sex, 9h às 12h e 14h às 18h; reuniões de 30 min pelo Google Meet)
+Perguntas frequentes: (respostas que o SDR pode dar)
+Tom de voz: profissional, próximo e objetivo.`;
+
+async function migrate() {
+  await table('usuarios', t => {
+    t.increments('id');
+    t.string('email', 190).notNullable().unique();
+    t.string('senha_hash', 200).notNullable();
+    t.string('nome', 120);
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
+  await table('config', t => {
+    t.string('chave', 80).primary();
+    t.text('valor');
+  });
+  await table('agentes', t => {
+    t.increments('id');
+    t.string('area', 30).notNullable();
+    t.string('nome', 80).notNullable().unique();
+    t.boolean('ativo').defaultTo(true);
+    t.boolean('ligado').defaultTo(false);
+  });
+  await table('leads', t => {
+    t.increments('id');
+    t.string('telefone', 30).notNullable().unique();
+    t.string('nome', 120);
+    t.string('empresa', 160);
+    t.string('necessidade', 255);
+    t.string('volume', 80);
+    t.string('etapa', 40).defaultTo('Novo');
+    t.integer('pontuacao').defaultTo(0);
+    t.string('resumo', 500);
+    t.boolean('ia_pausada').defaultTo(false);
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+    t.timestamp('atualizado_em').defaultTo(db.fn.now());
+  });
+  await table('mensagens', t => {
+    t.increments('id');
+    t.integer('lead_id').notNullable().index();
+    t.string('direcao', 10).notNullable(); // entrada | saida
+    t.string('autor', 20).defaultTo('lead'); // lead | ia | humano
+    t.text('texto');
+    t.string('wa_id', 120).index();
+    t.integer('tempo_ms');
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
+  await table('reunioes', t => {
+    t.increments('id');
+    t.integer('lead_id').notNullable().index();
+    t.string('inicio', 40); // ISO com fuso
+    t.string('descricao', 255);
+    t.string('google_evento_id', 200);
+    t.string('link', 500);
+    t.string('status', 30).defaultTo('marcada');
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
+  await table('aprovacoes', t => {
+    t.increments('id');
+    t.string('area', 30);
+    t.string('tipo', 40);
+    t.string('titulo', 200);
+    t.text('detalhe');
+    t.text('payload');
+    t.string('status', 20).defaultTo('pendente');
+    t.string('decidido_por', 190);
+    t.timestamp('decidido_em').nullable();
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
+  await table('eventos', t => {
+    t.increments('id');
+    t.string('area', 30);
+    t.string('texto', 500);
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
+
+  for (const [area, nome] of AGENTES) {
+    const r = await db('agentes').where({ nome }).first();
+    if (!r) await db('agentes').insert({ area, nome, ativo: true, ligado: LIGADOS.has(nome) });
+  }
+  if (!(await getConfig('empresa'))) await setConfig('empresa', CONFIG_PADRAO);
+}
+
+async function getConfig(chave) {
+  const r = await db('config').where({ chave }).first();
+  return r ? r.valor : null;
+}
+async function setConfig(chave, valor) {
+  const r = await db('config').where({ chave }).first();
+  if (r) await db('config').where({ chave }).update({ valor });
+  else await db('config').insert({ chave, valor });
+}
+async function evento(area, texto) {
+  await db('eventos').insert({ area, texto: String(texto).slice(0, 500) });
+}
+async function agenteAtivo(nome) {
+  const r = await db('agentes').where({ nome }).first();
+  return !!(r && r.ativo);
+}
+
+module.exports = { db, migrate, getConfig, setConfig, evento, agenteAtivo };

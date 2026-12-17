@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Central de agentes IA</title>
+<meta name="theme-color" content="#0b0c11">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0c11;--p:#13151c;--p2:#1a1d26;--ln:#262a36;--ink:#eef0f5;--mu:#9aa1b2;--ac:#ff6a2b;
+--vendas:#ff4d6d;--marketing:#22d3ee;--financeiro:#34d399;--atendimento:#9b8cff;--assistente:#ffb020}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.1}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+[hidden]{display:none!important}
+.wrap{max-width:1320px;margin:0 auto;padding:0 max(16px,3vw)}
+header{border-bottom:1px solid var(--ln);background:#0e1016;position:sticky;top:0;z-index:5}
+header .wrap{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding-block:12px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:38px;height:38px;border-radius:11px;background:var(--ac);display:grid;place-items:center;font:700 17px "Space Grotesk";color:#160800}
+.brand h1{font-size:20px}.brand p{margin:0;color:var(--mu);font-size:13px}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav a{color:var(--mu);text-decoration:none;padding:8px 12px;border-radius:10px;min-height:40px;display:inline-flex;align-items:center}
+nav a[aria-current=page]{background:var(--p2);color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--p2);border:1px solid var(--ln);font-size:13px;color:var(--mu)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--financeiro);flex:none;display:inline-block}
+.dot.off{background:#5b6170}.dot.warn{background:var(--assistente)}
+main{padding-block:20px 60px}
+.card{background:var(--p);border:1px solid var(--ln);border-radius:16px;padding:18px}
+.card h3{font-size:17px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.note{font-size:13px;color:var(--mu)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px}
+.col{display:flex;flex-direction:column;gap:16px}
+.kp{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.k{background:var(--p);border:1px solid var(--ln);border-radius:14px;padding:14px}
+.k span{display:block;font-size:13px;color:var(--mu)}
+.k b{display:block;font:700 clamp(26px,3.5vw,38px)/1.1 "Space Grotesk";color:var(--vendas);margin-top:4px}
+.areas{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.area{background:var(--p);border:1px solid var(--ln);border-radius:14px;padding:12px}
+.area h3{font-size:16px;color:var(--c);margin-bottom:6px}
+.ag{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13px;color:var(--mu);padding:3px 0}
+.sw{min-height:32px;padding:2px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--p2);font-size:12px}
+.soon{font-size:12px;color:var(--mu)}
+.btn{min-height:42px;padding:8px 14px;border-radius:10px;border:1px solid var(--ln);background:transparent;font-weight:600;font-size:14px}
+.btn.go{background:var(--ac);border-color:var(--ac);color:#160800}
+.btn:disabled{opacity:.5;cursor:default}
+.ap{padding:12px;border-radius:12px;background:var(--p2);margin-bottom:8px}
+.ap b{display:block}.ap p{margin:4px 0 8px;color:var(--mu);font-size:14px;white-space:pre-wrap}
+.ap .bt{display:flex;gap:8px;flex-wrap:wrap}
+.cnt{background:var(--ac);color:#160800;border-radius:8px;padding:1px 9px;font-size:14px}
+.feed{list-style:none;margin:0;padding:0}
+.feed li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid var(--ln);font-size:14px}
+.feed li:first-child{border-top:0}
+.feed time,.row small{color:var(--mu);font-size:12px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--p2);margin-bottom:6px;font-size:14px;text-align:left;width:100%;border:1px solid transparent}
+button.row:hover,button.row[aria-current=true]{border-color:var(--vendas)}
+.row small{display:block}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;background:#ff4d6d22;color:var(--vendas);white-space:nowrap}
+.tag.ok{background:#34d39922;color:var(--financeiro)}.tag.mu{background:var(--p2);color:var(--mu)}
+.leads{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;padding:4px}
+.msg{max-width:85%;padding:8px 12px;border-radius:12px;background:var(--p2);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.saida{align-self:flex-end;background:#ff4d6d33}.msg.humano{background:#ff6a2b33}
+.msg time{display:block;text-align:right;font-size:12px;color:var(--mu)}
+form.send{display:flex;gap:8px;margin-top:10px}
+input,textarea,select{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--ln);background:var(--p2);padding:8px 12px;font-size:16px}
+textarea{min-height:220px;line-height:1.45;resize:vertical}
+label{display:block;font-size:13px;color:var(--mu);margin:12px 0 4px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.int{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--ln)}
+.int:first-of-type{border-top:0}
+.err{color:var(--vendas);font-size:14px;min-height:20px}
+.login{min-height:100vh;display:grid;place-items:center;padding:16px}
+.login .card{width:min(400px,100%)}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--p2);border:1px solid var(--ln);padding:10px 16px;border-radius:12px;z-index:9}
+@media(max-width:1080px){.grid,.leads{grid-template-columns:minmax(0,1fr)}.areas{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}
+@media(max-width:640px){.kp{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+
+<section class="login" id="vLogin" hidden>
+  <form class="card" id="fLogin">
+    <div class="brand" style="margin-bottom:16px"><div class="logo">IA</div><div><h1>Central de agentes</h1><p>Entre para continuar</p></div></div>
+    <label for="lEmail">E-mail</label><input id="lEmail" type="email" autocomplete="username" required>
+    <label for="lSenha">Senha</label><input id="lSenha" type="password" autocomplete="current-password" required>
+    <p class="err" id="lErr"></p>
+    <button class="btn go" style="width:100%">Entrar</button>
+  </form>
+</section>
+
+<div id="vApp" hidden>
+<header><div class="wrap">
+  <div class="brand"><div class="logo">IA</div><div><h1>Central de agentes</h1><p id="hSub">Sua empresa</p></div></div>
+  <nav>
+    <a href="#central" data-v="central">Central</a>
+    <a href="#leads" data-v="leads">Leads</a>
+    <a href="#testar" data-v="testar">Testar SDR</a>
+    <a href="#config" data-v="config">Configurações</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+  <!-- CENTRAL -->
+  <section id="central" class="view">
+    <div class="kp" id="kpis"></div>
+    <div class="grid" style="margin-top:16px">
+      <div class="col">
+        <div class="card"><h3>Agentes por área</h3><div class="areas" id="areas"></div></div>
+        <div class="card"><h3>Próximas reuniões</h3><div id="reun"></div></div>
+      </div>
+      <div class="col">
+        <div class="card"><h3>Para aprovar <span class="cnt" id="cnt">0</span></h3><div id="aps"></div><div id="dec"></div></div>
+        <div class="card"><h3>O que os agentes fizeram</h3><ul class="feed" id="feed"></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LEADS -->
+  <section id="leads" class="view" hidden>
+    <div class="leads">
+      <div class="card"><h3>Leads</h3><input id="busca" placeholder="Buscar por nome, empresa ou telefone" aria-label="Buscar leads"><div id="lista" style="margin-top:10px"></div></div>
+      <div class="card" id="det"><p class="note">Escolha um lead para ver a conversa.</p></div>
+    </div>
+  </section>
+
+  <!-- TESTAR -->
+  <section id="testar" class="view" hidden>
+    <div class="two">
+      <div class="card"><h3>Testar o SDR de IA <button class="btn" id="tNovo">Nova conversa</button></h3>
+        <p class="note">Você escreve como um cliente. A IA real responde usando os dados da sua empresa e registra tudo no painel. Nenhuma mensagem vai para o WhatsApp.</p>
+        <div class="chat" id="tChat"></div>
+        <form class="send" id="tForm"><input id="tIn" placeholder="Escreva como se fosse um cliente…" aria-label="Mensagem de teste" autocomplete="off"><button class="btn go" id="tBtn">Enviar</button></form>
+        <p class="err" id="tErr"></p>
+      </div>
+      <div class="card" id="tLead"><h3>Lead de teste</h3><p class="note">Os dados coletados aparecem aqui.</p></div>
+    </div>
+  </section>
+
+  <!-- CONFIG -->
+  <section id="config" class="view" hidden>
+    <div class="two">
+      <form class="card" id="fCfg"><h3>Dados que o SDR usa</h3>
+        <label for="cEmp">Empresa, produtos, preços, cliente ideal, perguntas frequentes e tom de voz</label>
+        <textarea id="cEmp"></textarea>
+        <label for="cJan">Horários de reunião (ex.: 09:00-12:00,14:00-18:00)</label><input id="cJan">
+        <label for="cDias">Dias (0=domingo … 6=sábado, ex.: 1,2,3,4,5)</label><input id="cDias">
+        <label for="cDur">Duração da reunião</label><select id="cDur"><option>15</option><option>20</option><option>30</option><option>45</option><option>60</option></select>
+        <p class="err" id="cErr"></p>
+        <button class="btn go">Salvar</button>
+        <p class="note" id="cHor"></p>
+      </form>
+      <div class="col">
+        <div class="card"><h3>Integrações</h3><div id="ints"></div></div>
+        <form class="card" id="fSenha"><h3>Trocar senha</h3>
+          <label for="sNova">Nova senha (mínimo 8 caracteres)</label><input id="sNova" type="password" autocomplete="new-password" minlength="8" required>
+          <p class="err" id="sErr"></p><button class="btn">Salvar senha</button></form>
+        <button class="btn" id="sair">Sair</button>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const AREAS={vendas:'Vendas',marketing:'Marketing',financeiro:'Financeiro',atendimento:'Atendimento',assistente:'Assistente'};
+const hora=d=>{const x=new Date(d.includes?.('T')||d.includes?.('Z')?d:d+'Z');return isNaN(x)?'':x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
+const quando=iso=>new Date(iso).toLocaleString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),3000)}
+async function api(u,o={}){
+  const r=await fetch(u,{...o,headers:{'Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});
+  if(r.status===401&&u!=='/api/login'){showLogin();throw new Error('login')}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.erro||'Erro '+r.status);
+  return j;
+}
+function showLogin(){$('vApp').hidden=true;$('vLogin').hidden=false}
+function showApp(){$('vLogin').hidden=true;$('vApp').hidden=false;route()}
+
+$('fLogin').addEventListener('submit',async e=>{e.preventDefault();$('lErr').textContent='';
+  try{await api('/api/login',{method:'POST',body:{email:$('lEmail').value,senha:$('lSenha').value}});showApp()}catch(x){$('lErr').textContent=x.message}});
+$('sair').addEventListener('click',async()=>{await api('/api/logout',{method:'POST'});showLogin()});
+
+// ---- rotas ----
+let timer;
+function route(){
+  const v=(location.hash.slice(1)||'central');
+  document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!==v);
+  document.querySelectorAll('nav a').forEach(a=>a.setAttribute('aria-current',a.dataset.v===v?'page':'false'));
+  clearInterval(timer);
+  if(v==='central'){central();timer=setInterval(central,5000)}
+  if(v==='leads'){lista();timer=setInterval(()=>{lista();if(sel)detalhe(sel,true)},5000)}
+  if(v==='config')config();
+  if(v==='testar')tLeadView();
+}
+addEventListener('hashchange',route);
+
+// ---- central ----
+async function central(){
+  let d;try{d=await api('/api/resumo')}catch{return}
+  const k=d.kpis;
+  $('kpis').innerHTML=[['Leads hoje',k.leads_hoje],['Respostas da IA hoje',k.respondidas_hoje],['Qualificados',k.qualificados],['Reuniões marcadas',k.reunioes]].map(x=>`<div class="k"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')+
+   `<p class="note" style="grid-column:1/-1;margin:0">${k.tempo_medio_s!=null?`Tempo médio de resposta hoje: ${String(k.tempo_medio_s).replace('.',',')} s · `:''}${k.leads_total} leads no total</p>`;
+  $('areas').innerHTML=Object.entries(AREAS).map(([id,n])=>`<div class="area" style="--c:var(--${id})"><h3>${n}</h3>${d.agentes.filter(a=>a.area===id).map(a=>`<div class="ag"><span><span class="dot ${!a.ligado?'off':a.ativo?'':'warn'}"></span> ${esc(a.nome)}</span>${a.ligado?`<button class="sw" data-ag="${a.id}" data-at="${a.ativo?0:1}">${a.ativo?'Pausar':'Ativar'}</button>`:'<span class="soon">em breve</span>'}</div>`).join('')}</div>`).join('');
+  $('cnt').textContent=d.aprovacoes.length;
+  $('aps').innerHTML=d.aprovacoes.length?d.aprovacoes.map(a=>`<div class="ap"><b>${esc(a.titulo)}</b><p>${esc(a.detalhe)}</p><div class="bt">${a.tipo==='humano'?`<a class="btn go" href="#leads" data-open="${esc(JSON.parse(a.payload||'{}').lead_id||'')}" style="text-decoration:none;display:inline-flex;align-items:center">Abrir conversa</a><button class="btn" data-ap="${a.id}" data-ac="aprovar">Concluído</button>`:`<button class="btn go" data-ap="${a.id}" data-ac="aprovar">Aprovar e enviar</button><button class="btn" data-ap="${a.id}" data-ac="recusar">Recusar</button>`}</div></div>`).join(''):'<p class="note">Nada pendente. Nenhuma ação sensível sai sem a sua aprovação.</p>';
+  $('dec').innerHTML=d.decididas.map(a=>`<p class="note">${a.status==='aprovado'?'Aprovado':'Recusado'} · ${esc(a.titulo)}</p>`).join('');
+  $('feed').innerHTML=d.eventos.length?d.eventos.map(e=>`<li><span>${esc(e.texto)}</span><time>${hora(e.criado_em)}</time></li>`).join(''):'<li class="note">Assim que chegar a primeira mensagem, a atividade aparece aqui.</li>';
+  $('reun').innerHTML=d.reunioes.length?d.reunioes.map(r=>`<div class="row"><div>${esc(r.empresa||r.nome||r.telefone)}<small>${esc(quando(r.inicio))}</small></div>${r.link?`<a class="tag ok" href="${esc(r.link.startsWith('https://')?r.link:'#')}">Abrir</a>`:'<span class="tag mu">Sem Google</span>'}</div>`).join(''):'<p class="note">Nenhuma reunião marcada ainda.</p>';
+  const I=d.integracoes;
+  $('hSub').textContent=[I.whatsapp?'WhatsApp conectado':'WhatsApp não conectado',I.ia?'IA ativa':'IA sem chave',I.google?'Agenda conectada':'Agenda não conectada'].join(' · ');
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-ag],[data-ap],[data-open],[data-lead]');if(!b)return;
+  try{
+    if(b.dataset.ag){await api('/api/agentes/'+b.dataset.ag,{method:'POST',body:{ativo:b.dataset.at==='1'}});central()}
+    else if(b.dataset.ap){b.disabled=true;await api('/api/aprovacoes/'+b.dataset.ap,{method:'POST',body:{acao:b.dataset.ac}});toast(b.dataset.ac==='aprovar'?'Aprovado':'Recusado');central()}
+    else if(b.dataset.open){sel=Number(b.dataset.open)}
+    else if(b.dataset.lead){detalhe(Number(b.dataset.lead))}
+  }catch(x){if(x.message!=='login')toast(x.message)}
+});
+
+// ---- leads ----
+let sel=null;
+async function lista(){
+  let l;try{l=await api('/api/leads?q='+encodeURIComponent($('busca').value))}catch{return}
+  $('lista').innerHTML=l.length?l.map(x=>`<button class="row" data-lead="${x.id}" aria-current="${x.id===sel}"><div>${esc(x.empresa||x.nome||x.telefone)}<small>${esc(x.resumo||x.telefone)}</small></div><span class="tag ${x.etapa==='Reunião marcada'?'ok':x.etapa==='Sem perfil'?'mu':''}">${esc(x.etapa)}</span></button>`).join(''):'<p class="note">Nenhum lead ainda.</p>';
+  if(sel&&!$('det').dataset.id)detalhe(sel);
+}
+$('busca').addEventListener('input',lista);
+async function detalhe(id,silencioso){
+  sel=id;let d;try{d=await api('/api/leads/'+id)}catch{return}
+  const L=d.lead,keep=$('dMsg')?.value||'';
+  const chat=$('dChat'),noFundo=chat?chat.scrollTop+chat.clientHeight>=chat.scrollHeight-20:true;
+  $('det').dataset.id=id;
+  $('det').innerHTML=`<h3>${esc(L.empresa||L.nome||L.telefone)} <span class="tag">${esc(L.etapa)} · ${L.pontuacao} pts</span></h3>
+   <p class="note">${esc([L.nome,L.telefone,L.necessidade,L.volume].filter(Boolean).join(' · '))}</p>
+   ${d.reunioes.map(r=>`<p class="note">Reunião: ${esc(quando(r.inicio))}</p>`).join('')}
+   <div class="chat" id="dChat">${d.mensagens.map(m=>`<div class="msg ${m.direcao} ${m.autor==='humano'?'humano':''}">${esc(m.texto)}<time>${m.autor==='ia'?'IA':m.autor==='humano'?'Você':'Lead'} · ${hora(m.criado_em)}${m.tempo_ms?` · ${(m.tempo_ms/1000).toFixed(1).replace('.',',')} s`:''}</time></div>`).join('')}</div>
+   <form class="send" id="dForm"><input id="dMsg" placeholder="Responder como você (pausa a IA nesta conversa)" aria-label="Sua mensagem"><button class="btn go">Enviar</button></form>
+   <p style="margin-top:10px"><button class="btn" id="dPausa">${L.ia_pausada?'Devolver para a IA':'Assumir conversa (pausar IA)'}</button></p>`;
+  $('dMsg').value=keep;
+  if(noFundo||!silencioso)$('dChat').scrollTop=1e9;
+  $('dForm').onsubmit=async e=>{e.preventDefault();const t=$('dMsg').value.trim();if(!t)return;try{await api(`/api/leads/${id}/enviar`,{method:'POST',body:{texto:t}});$('dMsg').value='';detalhe(id)}catch(x){toast(x.message)}};
+  $('dPausa').onclick=async()=>{await api(`/api/leads/${id}/pausar`,{method:'POST',body:{pausada:!L.ia_pausada}});detalhe(id)};
+  document.querySelectorAll('#lista .row').forEach(r=>r.setAttribute('aria-current',String(Number(r.dataset.lead)===id)));
+}
+
+// ---- testar ----
+let tId=null,tTel=String(Date.now()).slice(-8);
+async function tLeadView(){
+  if(!tId){$('tChat').innerHTML='<p class="note">Ex.: "Oi! Vi o anúncio de vocês. Quanto custa?"</p>';return}
+  const d=await api('/api/leads/'+tId),L=d.lead;
+  $('tChat').innerHTML=d.mensagens.map(m=>`<div class="msg ${m.direcao==='entrada'?'saida':''}">${esc(m.texto)}<time>${m.direcao==='entrada'?'Você (lead)':'SDR de IA'}${m.tempo_ms?` · ${(m.tempo_ms/1000).toFixed(1).replace('.',',')} s`:''}</time></div>`).join('');
+  $('tChat').scrollTop=1e9;
+  $('tLead').innerHTML=`<h3>Lead de teste <span class="tag">${esc(L.etapa)}</span></h3><p style="font:700 34px 'Space Grotesk';margin:0;color:var(--vendas)">${L.pontuacao}</p><p class="note">Pontuação de qualificação</p>`+
+   [['Nome',L.nome],['Empresa',L.empresa],['Necessidade',L.necessidade],['Volume',L.volume],['Resumo',L.resumo],['Reunião',d.reunioes.map(r=>quando(r.inicio)).join(', ')]].map(r=>`<div class="row"><div>${r[0]}<small>${esc(r[1]||'—')}</small></div></div>`).join('');
+}
+$('tForm').addEventListener('submit',async e=>{e.preventDefault();const t=$('tIn').value.trim();if(!t)return;
+  $('tIn').value='';$('tErr').textContent='';$('tBtn').disabled=true;
+  $('tChat').insertAdjacentHTML('beforeend',`<div class="msg saida">${esc(t)}</div><p class="note" id="tDig">SDR de IA digitando…</p>`);$('tChat').scrollTop=1e9;
+  try{const r=await api('/api/simular',{method:'POST',body:{texto:t,telefone:tTel}});tId=r.lead_id;if(r.erro)$('tErr').textContent='A IA não respondeu: '+r.erro}
+  catch(x){$('tErr').textContent=x.message}
+  $('tBtn').disabled=false;tLeadView()});
+$('tNovo').addEventListener('click',()=>{tId=null;tTel=String(Date.now()).slice(-8);$('tLead').innerHTML='<h3>Lead de teste</h3><p class="note">Os dados coletados aparecem aqui.</p>';tLeadView()});
+
+// ---- config ----
+async function config(){
+  const [c,r]=await Promise.all([api('/api/config'),api('/api/resumo')]);
+  $('cEmp').value=c.empresa;$('cJan').value=c.agenda_janelas;$('cDias').value=c.agenda_dias;$('cDur').value=String(c.agenda_duracao);
+  $('cHor').textContent='Próximos horários que o SDR vai oferecer: '+(c.horarios.map(h=>h.rotulo).join(' · ')||'nenhum');
+  const I=r.integracoes;
+  $('ints').innerHTML=`<div class="int"><span class="dot ${I.whatsapp?'':'off'}"></span>WhatsApp Business ${I.whatsapp?'<button class="btn go" id="regWh" style="margin-left:auto">Ligar mensagens ao SDR</button>':'— falta configurar na Vercel'}</div>
+   <div class="int"><span class="dot ${I.ia?'':'off'}"></span>IA (Claude) ${I.ia?'ativa':'— falta a chave ANTHROPIC_API_KEY'}</div>
+   <div class="int"><span class="dot ${I.google?'':'off'}"></span>Google Agenda ${I.google?'conectado':I.google_disponivel?'<a class="btn go" href="/api/google/conectar" style="margin-left:auto;text-decoration:none">Conectar</a>':'— falta configurar na Vercel'}</div>`;
+  if($('regWh'))$('regWh').onclick=async()=>{try{await api('/api/whatsapp/registrar-webhook',{method:'POST'});toast('WhatsApp ligado ao SDR')}catch(x){toast(x.message)}};
+}
+$('fCfg').addEventListener('submit',async e=>{e.preventDefault();$('cErr').textContent='';
+  try{await api('/api/config',{method:'PUT',body:{empresa:$('cEmp').value,agenda_janelas:$('cJan').value.replace(/\s/g,''),agenda_dias:$('cDias').value.replace(/\s/g,''),agenda_duracao:Number($('cDur').value)}});toast('Configurações salvas');config()}catch(x){$('cErr').textContent=x.message}});
+$('fSenha').addEventListener('submit',async e=>{e.preventDefault();$('sErr').textContent='';
+  try{await api('/api/senha',{method:'POST',body:{nova:$('sNova').value}});$('sNova').value='';toast('Senha alterada')}catch(x){$('sErr').textContent=x.message}});
+
+api('/api/eu').then(showApp).catch(()=>showLogin());
+}
+</script>
+</body>
+</html>
