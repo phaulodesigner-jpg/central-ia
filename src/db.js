@@ -10,7 +10,10 @@ function connection() {
   }
   if (client === 'pg') {
     const local = /localhost|127\.0\.0\.1/.test(URL_PG());
-    return { client, connection: { connectionString: URL_PG().replace(/[?&]sslmode=[^&]*/,''), ssl: local ? false : { rejectUnauthorized: false } }, pool: { min: 0, max: 3 } };
+    // Remove parâmetros extras da URL (ex.: sslmode, supa) que o driver interpretaria errado; o SSL é definido abaixo.
+    const u = new URL(URL_PG());
+    u.search = '';
+    return { client, connection: { connectionString: u.toString(), ssl: local ? false : { rejectUnauthorized: false } }, pool: { min: 0, max: 3 } };
   }
   return {
     client: 'mysql2',
