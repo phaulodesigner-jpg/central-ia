@@ -2,12 +2,13 @@
 const knexLib = require('knex');
 
 function connection() {
-  const client = process.env.DB_CLIENT || 'better-sqlite3';
+  const client = process.env.DB_CLIENT || (process.env.DATABASE_URL ? 'pg' : 'better-sqlite3');
   if (client === 'better-sqlite3') {
     return { client, connection: { filename: process.env.DB_FILE || './dados.sqlite' }, useNullAsDefault: true };
   }
   if (client === 'pg') {
-    return { client, connection: process.env.DATABASE_URL, pool: { min: 0, max: 5 } };
+    const local = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL || '');
+    return { client, connection: { connectionString: process.env.DATABASE_URL, ssl: local ? false : { rejectUnauthorized: false } }, pool: { min: 0, max: 3 } };
   }
   return {
     client: 'mysql2',
@@ -143,4 +144,10 @@ async function agenteAtivo(nome) {
   return !!(r && r.ativo);
 }
 
-module.exports = { db, migrate, getConfig, setConfig, evento, agenteAtivo };
+// Segredos derivados: dispensam configurar JWT_SECRET e WEBHOOK_TOKEN à mão.
+const crypto = require('crypto');
+const derivar = rotulo => crypto.createHash('sha256').update(rotulo + ':' + (process.env.DATABASE_URL || process.env.DB_PASSWORD || '')).digest('hex');
+const segredoJwt = () => process.env.JWT_SECRET || ((process.env.DATABASE_URL || process.env.DB_PASSWORD) ? derivar('jwt') : 'dev-somente-local');
+const webhookToken = () => process.env.WEBHOOK_TOKEN || ((process.env.DATABASE_URL || process.env.DB_PASSWORD) ? derivar('webhook').slice(0, 32) : '');
+
+module.exports = { segredoJwt, webhookToken, db, migrate, getConfig, setConfig, evento, agenteAtivo };

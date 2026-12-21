@@ -17,7 +17,7 @@ function destino() {
 // Autentica o webhook: na Meta pela assinatura X-Hub-Signature-256; na 360dialog por um token secreto na URL.
 function assinaturaValida(rawBody, header, tokenUrl) {
   if (PROV() === '360dialog') {
-    const t = process.env.WEBHOOK_TOKEN || '';
+    const t = require('./db').webhookToken();
     return t.length >= 16 && tokenUrl === t;
   }
   const secret = process.env.WHATSAPP_APP_SECRET;

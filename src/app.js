@@ -7,7 +7,7 @@ const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { waitUntil } = require('@vercel/functions');
-const { db, migrate, getConfig, setConfig, evento } = require('./db');
+const { db, migrate, getConfig, setConfig, evento, segredoJwt, webhookToken } = require('./db');
 const wa = require('./whatsapp');
 const sdr = require('./sdr');
 const agenda = require('./agenda');
@@ -28,10 +28,7 @@ async function preparar() {
 }
 app.use(async (_req, _res, next) => { try { await (pronto ||= preparar()); next(); } catch (e) { pronto = null; next(e); } });
 
-const SEGREDO = () => {
-  if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') throw new Error('JWT_SECRET não configurado');
-  return process.env.JWT_SECRET || 'dev-somente-local';
-};
+const SEGREDO = segredoJwt;
 const cookieOpts = req => ({ httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 7 * 864e5, path: '/' });
 
 function auth(req, res, next) {
@@ -180,9 +177,9 @@ app.post('/api/simular', auth, h(async (req, res) => {
 
 app.post('/api/whatsapp/registrar-webhook', auth, h(async (req, res) => {
   const base = (process.env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-  if (!process.env.WEBHOOK_TOKEN || process.env.WEBHOOK_TOKEN.length < 16) return res.status(400).json({ erro: 'Defina WEBHOOK_TOKEN (16+ caracteres) na Vercel.' });
+  if (webhookToken().length < 16) return res.status(400).json({ erro: 'Configure o banco de dados (DATABASE_URL) antes de ligar o WhatsApp.' });
   try {
-    await wa.registrarWebhook(`${base}/api/webhook/whatsapp?token=${encodeURIComponent(process.env.WEBHOOK_TOKEN)}`);
+    await wa.registrarWebhook(`${base}/api/webhook/whatsapp?token=${encodeURIComponent(webhookToken())}`);
     await evento('vendas', 'WhatsApp ligado: as mensagens do número agora chegam ao SDR de IA');
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ erro: e.message }); }
