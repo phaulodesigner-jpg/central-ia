@@ -89,8 +89,9 @@ label{display:block;font-size:13px;color:var(--mu);margin:12px 0 4px}
     <div class="brand" style="margin-bottom:16px"><div class="logo">IA</div><div><h1>Central de agentes</h1><p>Entre para continuar</p></div></div>
     <label for="lEmail">E-mail</label><input id="lEmail" type="email" autocomplete="username" required>
     <label for="lSenha">Senha</label><input id="lSenha" type="password" autocomplete="current-password" required>
+    <p class="note" id="lPrim" hidden>Primeiro acesso: defina o e-mail e a senha que vão proteger o painel (mínimo 8 caracteres).</p>
     <p class="err" id="lErr"></p>
-    <button class="btn go" style="width:100%">Entrar</button>
+    <button class="btn go" style="width:100%" id="lBtn">Entrar</button>
   </form>
 </section>
 
@@ -177,16 +178,19 @@ const quando=iso=>new Date(iso).toLocaleString('pt-BR',{weekday:'long',day:'2-di
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),3000)}
 async function api(u,o={}){
   const r=await fetch(u,{...o,headers:{'Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});
-  if(r.status===401&&u!=='/api/login'){showLogin();throw new Error('login')}
+  if(r.status===401&&u!=='/api/login'&&u!=='/api/primeiro-acesso'){showLogin();throw new Error('login')}
   const j=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(j.erro||'Erro '+r.status);
   return j;
 }
-function showLogin(){$('vApp').hidden=true;$('vLogin').hidden=false}
+let primeiro=false;
+async function showLogin(){$('vApp').hidden=true;$('vLogin').hidden=false;
+  try{primeiro=(await (await fetch('/api/primeiro-acesso')).json()).disponivel}catch{primeiro=false}
+  $('lPrim').hidden=!primeiro;$('lBtn').textContent=primeiro?'Criar acesso':'Entrar';$('lSenha').autocomplete=primeiro?'new-password':'current-password'}
 function showApp(){$('vLogin').hidden=true;$('vApp').hidden=false;route()}
 
 $('fLogin').addEventListener('submit',async e=>{e.preventDefault();$('lErr').textContent='';
-  try{await api('/api/login',{method:'POST',body:{email:$('lEmail').value,senha:$('lSenha').value}});showApp()}catch(x){$('lErr').textContent=x.message}});
+  try{await api(primeiro?'/api/primeiro-acesso':'/api/login',{method:'POST',body:{email:$('lEmail').value,senha:$('lSenha').value}});showApp()}catch(x){$('lErr').textContent=x.message}});
 $('sair').addEventListener('click',async()=>{await api('/api/logout',{method:'POST'});showLogin()});
 
 // ---- rotas ----

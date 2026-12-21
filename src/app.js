@@ -75,6 +75,26 @@ app.post('/api/login', h(async (req, res) => {
   res.cookie('ci_sessao', jwt.sign({ id: u.id, email: u.email }, SEGREDO(), { expiresIn: '7d' }), cookieOpts(req));
   res.json({ ok: true });
 }));
+// Primeiro acesso: enquanto não existir nenhum usuário, permite criar o administrador pelo painel.
+app.get('/api/primeiro-acesso', h(async (_req, res) => {
+  const n = await db('usuarios').count('* as n').first();
+  res.json({ disponivel: Number(Object.values(n)[0]) === 0 });
+}));
+app.post('/api/primeiro-acesso', h(async (req, res) => {
+  const email = String(req.body.email || '').toLowerCase().trim(), senha = String(req.body.senha || '');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || senha.length < 8) return res.status(400).json({ erro: 'Informe um e-mail válido e uma senha com pelo menos 8 caracteres.' });
+  const ok = await db.transaction(async trx => {
+    const n = await trx('usuarios').count('* as n').first();
+    if (Number(Object.values(n)[0]) > 0) return false;
+    await trx('usuarios').insert({ email, senha_hash: await bcrypt.hash(senha, 10), nome: 'Administrador' });
+    return true;
+  });
+  if (!ok) return res.status(403).json({ erro: 'O acesso já foi criado. Entre com seu e-mail e senha.' });
+  const u = await db('usuarios').where({ email }).first();
+  res.cookie('ci_sessao', jwt.sign({ id: u.id, email: u.email }, SEGREDO(), { expiresIn: '7d' }), cookieOpts(req));
+  await evento('vendas', 'Acesso de administrador criado');
+  res.json({ ok: true });
+}));
 app.post('/api/logout', (req, res) => { res.clearCookie('ci_sessao', { path: '/' }); res.json({ ok: true }); });
 app.get('/api/eu', auth, (req, res) => res.json({ email: req.user.email }));
 app.post('/api/senha', auth, h(async (req, res) => {

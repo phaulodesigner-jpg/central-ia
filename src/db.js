@@ -1,14 +1,16 @@
 // Banco de dados: MySQL (Hostinger), Postgres (Supabase) ou SQLite (testes locais).
 const knexLib = require('knex');
 
+// A integração Supabase da Vercel cria POSTGRES_URL automaticamente.
+const URL_PG = () => process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
 function connection() {
-  const client = process.env.DB_CLIENT || (process.env.DATABASE_URL ? 'pg' : 'better-sqlite3');
+  const client = process.env.DB_CLIENT || (URL_PG() ? 'pg' : 'better-sqlite3');
   if (client === 'better-sqlite3') {
     return { client, connection: { filename: process.env.DB_FILE || './dados.sqlite' }, useNullAsDefault: true };
   }
   if (client === 'pg') {
-    const local = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL || '');
-    return { client, connection: { connectionString: process.env.DATABASE_URL, ssl: local ? false : { rejectUnauthorized: false } }, pool: { min: 0, max: 3 } };
+    const local = /localhost|127\.0\.0\.1/.test(URL_PG());
+    return { client, connection: { connectionString: URL_PG().replace(/[?&]sslmode=[^&]*/,''), ssl: local ? false : { rejectUnauthorized: false } }, pool: { min: 0, max: 3 } };
   }
   return {
     client: 'mysql2',
@@ -146,8 +148,8 @@ async function agenteAtivo(nome) {
 
 // Segredos derivados: dispensam configurar JWT_SECRET e WEBHOOK_TOKEN à mão.
 const crypto = require('crypto');
-const derivar = rotulo => crypto.createHash('sha256').update(rotulo + ':' + (process.env.DATABASE_URL || process.env.DB_PASSWORD || '')).digest('hex');
-const segredoJwt = () => process.env.JWT_SECRET || ((process.env.DATABASE_URL || process.env.DB_PASSWORD) ? derivar('jwt') : 'dev-somente-local');
-const webhookToken = () => process.env.WEBHOOK_TOKEN || ((process.env.DATABASE_URL || process.env.DB_PASSWORD) ? derivar('webhook').slice(0, 32) : '');
+const derivar = rotulo => crypto.createHash('sha256').update(rotulo + ':' + (URL_PG() || process.env.DB_PASSWORD || '')).digest('hex');
+const segredoJwt = () => process.env.JWT_SECRET || ((URL_PG() || process.env.DB_PASSWORD) ? derivar('jwt') : 'dev-somente-local');
+const webhookToken = () => process.env.WEBHOOK_TOKEN || ((URL_PG() || process.env.DB_PASSWORD) ? derivar('webhook').slice(0, 32) : '');
 
 module.exports = { segredoJwt, webhookToken, db, migrate, getConfig, setConfig, evento, agenteAtivo };
