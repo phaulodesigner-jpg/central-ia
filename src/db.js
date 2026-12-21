@@ -122,6 +122,51 @@ async function migrate() {
     t.timestamp('criado_em').defaultTo(db.fn.now());
   });
 
+  // ---- Phaulo AI Studio ----
+  await table('clientes', t => {
+    t.increments('id');
+    t.string('nome', 160).notNullable();
+    t.string('segmento', 160);
+    t.text('marca'); // identidade, tom de voz, cores, público, restrições
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
+  await table('demandas', t => {
+    t.increments('id');
+    t.integer('cliente_id').index();
+    t.string('titulo', 200).notNullable();
+    t.text('briefing');
+    t.string('prazo', 60);
+    t.string('etapa', 30).defaultTo('planejamento'); // planejamento|estrategia|conceito|execucao|revisao|auditoria|aprovacao|entregue|erro
+    t.text('plano'); // JSON do Diretor Geral
+    t.text('estrategia');
+    t.text('conceito');
+    t.text('auditoria'); // JSON
+    t.integer('rodada').defaultTo(0);
+    t.text('feedback_ceo');
+    t.string('erro', 500);
+    t.bigInteger('trabalhando_ate').defaultTo(0);
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+    t.timestamp('atualizado_em').defaultTo(db.fn.now());
+  });
+  await table('tarefas', t => {
+    t.increments('id');
+    t.integer('demanda_id').notNullable().index();
+    t.string('agente', 40).notNullable();
+    t.string('descricao', 1000);
+    t.text('saida');
+    t.string('status', 20).defaultTo('pendente'); // pendente|feito|ajuste|aprovado
+    t.text('comentario');
+    t.integer('versao').defaultTo(0);
+    t.timestamp('atualizado_em').defaultTo(db.fn.now());
+  });
+  await table('registros', t => {
+    t.increments('id');
+    t.integer('demanda_id').index();
+    t.string('agente', 40);
+    t.string('texto', 1000);
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
+
   for (const [area, nome] of AGENTES) {
     const r = await db('agentes').where({ nome }).first();
     if (!r) await db('agentes').insert({ area, nome, ativo: true, ligado: LIGADOS.has(nome) });

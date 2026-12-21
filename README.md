@@ -34,3 +34,13 @@ npm run dev
 - `POST /api/webhook/whatsapp?token=WEBHOOK_TOKEN` — mensagens do WhatsApp
 - `GET /api/resumo`, `/api/leads`, `/api/config` — painel (exige login)
 - `POST /api/simular` — teste do SDR sem WhatsApp
+
+## PhauloDesign Studio IA (agência com 25 agentes)
+
+Aba **Estúdio**: você envia um briefing e a equipe trabalha sozinha:
+Diretor Geral (plano) → Gerente de Projetos (tarefas) → Estratégia e pesquisa → Diretor Criativo (conceito) →
+especialistas (design e audiovisual, conteúdo, tecnologia e performance) → revisões do setor
+(Diretor de Arte, Revisor Ortográfico, Analista de Dados) → Auditor de Qualidade → sua aprovação final.
+Reprovações voltam automaticamente para ajuste. O trabalho continua com o painel fechado.
+
+Precisa só da variável `ANTHROPIC_API_KEY`. Opcional: `ESTUDIO_LIMITE_MS` (padrão 120000).

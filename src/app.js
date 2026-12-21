@@ -12,6 +12,7 @@ const wa = require('./whatsapp');
 const sdr = require('./sdr');
 const agenda = require('./agenda');
 const fluxo = require('./fluxo');
+const estudio = require('./estudio/rotas');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -221,6 +222,8 @@ app.get('/api/google/callback', auth, h(async (req, res) => {
 
 // ---------- Estáticos ----------
 app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
+
+estudio(app, { auth, h });
 
 app.use((err, _req, res, _next) => {
   console.error(err);

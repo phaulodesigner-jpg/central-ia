@@ -89,6 +89,10 @@ async function decidirAprovacao(id, acao, usuario) {
   const ap = await db('aprovacoes').where({ id }).first();
   if (!ap || ap.status !== 'pendente') throw new Error('item não está pendente');
   const p = JSON.parse(ap.payload || '{}');
+  if (ap.tipo === 'estudio') {
+    if (acao !== 'aprovar') throw new Error('Para pedir ajustes, abra a entrega no Estúdio e descreva o que mudar.');
+    return require('./estudio/motor').decidirCeo(p.demanda_id, 'aprovar', '', usuario);
+  }
   if (acao === 'aprovar' && ap.tipo === 'proposta' && p.lead_id && p.mensagem) await salvarSaida(p.lead_id, p.mensagem, 'humano');
   if (acao === 'aprovar' && ap.tipo === 'humano' && p.lead_id) await db('leads').where({ id: p.lead_id }).update({ ia_pausada: true });
   await db('aprovacoes').where({ id }).update({ status: acao === 'aprovar' ? 'aprovado' : 'recusado', decidido_por: usuario, decidido_em: db.fn.now() });
