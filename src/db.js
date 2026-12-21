@@ -125,7 +125,7 @@ async function migrate() {
     t.timestamp('criado_em').defaultTo(db.fn.now());
   });
 
-  // ---- Phaulo AI Studio ----
+  // ---- PhauloDesign Studio IA ----
   await table('clientes', t => {
     t.increments('id');
     t.string('nome', 160).notNullable();

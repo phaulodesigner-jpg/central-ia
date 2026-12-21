@@ -70,9 +70,10 @@ module.exports = function rotas(app, { auth, h }) {
     const { id, nome, segmento, marca } = req.body || {};
     if (!String(nome || '').trim()) return res.status(400).json({ erro: 'Informe o nome do cliente.' });
     const row = { nome: String(nome).trim().slice(0, 160), segmento: String(segmento || '').slice(0, 160), marca: String(marca || '').slice(0, 8000) };
-    if (id) await db('clientes').where({ id: Number(id) }).update(row);
-    else await db('clientes').insert(row);
-    res.json({ ok: true });
+    let novoId = Number(id) || null;
+    if (novoId) await db('clientes').where({ id: novoId }).update(row);
+    else { const ins = await db('clientes').insert(row).returning('id'); novoId = typeof ins[0] === 'object' ? ins[0].id : ins[0]; }
+    res.json({ ok: true, id: novoId });
   }));
 
   app.post('/api/estudio/demandas', auth, h(async (req, res) => {

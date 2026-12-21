@@ -1,4 +1,4 @@
-// Os 25 agentes do Phaulo AI Studio: papel, departamento, instruções e critérios de qualidade.
+// Os 25 agentes do PhauloDesign Studio IA: papel, departamento, instruções e critérios de qualidade.
 // tipo: gestao | estrategia | criacao | execucao | revisao | auditoria
 // setor (só execução): design | conteudo | tecnologia  -> define quem revisa.
 
