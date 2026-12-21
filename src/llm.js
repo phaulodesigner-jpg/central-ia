@@ -35,26 +35,38 @@ function limparSchema(s) {
   return o;
 }
 
+// Modelos com a maior cota gratuita (15 por minuto e 500 por dia); o segundo é reserva.
+const MODELOS_GEMINI = () => [...new Set([process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'].filter(Boolean))];
+
 async function gemini({ system, user, schema, max_tokens }) {
-  const modelo = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-  const generationConfig = { maxOutputTokens: Math.max(max_tokens, 8192) };
-  if (schema) { generationConfig.responseMimeType = 'application/json'; generationConfig.responseSchema = limparSchema(schema); }
-  const corpo = JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig });
-  // O plano gratuito tem limite por minuto: espera e tenta de novo quando o Google pede.
-  for (let tentativa = 0; ; tentativa++) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, body: corpo,
-    });
-    if ((r.status === 429 || r.status >= 500) && tentativa < 4) { await espera(Math.min(60000, 8000 * 2 ** tentativa)); continue; }
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(r.status === 429 ? 'limite diário gratuito do Gemini atingido; a equipe retoma depois' : `Gemini: ${j.error?.message || r.status}`);
-    const c = j.candidates?.[0];
-    if (!c) throw new Error('a IA recusou esta tarefa');
-    if (c.finishReason === 'SAFETY' || c.finishReason === 'PROHIBITED_CONTENT') throw new Error('a IA recusou esta tarefa');
-    const txt = (c.content?.parts || []).map(p => p.text || '').join('').trim();
-    if (c.finishReason === 'MAX_TOKENS' && schema) throw new Error('resposta da IA cortada por tamanho');
-    return txt;
+  let semSchema = false, ultimoErro;
+  for (const modelo of MODELOS_GEMINI()) {
+    for (let tentativa = 0; ; tentativa++) {
+      const generationConfig = { maxOutputTokens: Math.max(max_tokens, 8192) };
+      if (schema) {
+        generationConfig.responseMimeType = 'application/json';
+        if (!semSchema) generationConfig.responseSchema = limparSchema(schema);
+      }
+      const corpo = JSON.stringify({ systemInstruction: { parts: [{ text: system + (schema && semSchema ? '\n\nResponda somente com JSON neste formato: ' + JSON.stringify(limparSchema(schema)) : '') }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig });
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, body: corpo,
+      });
+      // O plano gratuito tem limite por minuto: espera e tenta de novo quando o Google pede.
+      if ((r.status === 429 || r.status >= 500) && tentativa < 4) { await espera(Math.min(60000, 8000 * 2 ** tentativa)); continue; }
+      const j = await r.json().catch(() => ({}));
+      const msg = j.error?.message || String(r.status);
+      if (r.status === 404) { ultimoErro = new Error(`Gemini: modelo ${modelo} indisponível`); break; }
+      if (r.status === 400 && schema && !semSchema && /schema/i.test(msg)) { semSchema = true; tentativa = -1; continue; }
+      if (!r.ok) throw new Error(r.status === 429 ? 'limite diário gratuito do Gemini atingido; a equipe retoma depois' : `Gemini: ${msg}`);
+      const c = j.candidates?.[0];
+      if (!c) throw new Error('a IA recusou esta tarefa');
+      if (c.finishReason === 'SAFETY' || c.finishReason === 'PROHIBITED_CONTENT') throw new Error('a IA recusou esta tarefa');
+      const txt = (c.content?.parts || []).map(p => p.text || '').join('').trim();
+      if (c.finishReason === 'MAX_TOKENS' && schema) throw new Error('resposta da IA cortada por tamanho');
+      return schema ? txt.replace(/^```(?:json)?\s*|\s*```$/g, '') : txt;
+    }
   }
+  throw ultimoErro || new Error('Gemini indisponível');
 }
 
 async function chamar({ system, user, effort = 'medium', schema = null, max_tokens = 16000 }) {

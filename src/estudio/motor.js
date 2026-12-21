@@ -12,6 +12,7 @@ const registrar = (demanda_id, agente, texto) => db('registros').insert({ demand
 const atualizar = (id, campos) => db('demandas').where({ id }).update({ ...campos, atualizado_em: db.fn.now() });
 
 async function emLotes(itens, n, fn) {
+  if (require('../llm').provedor() === 'gemini') n = Math.min(n, 2); // respeita o limite por minuto do plano gratuito
   const out = []; let i = 0;
   await Promise.all(Array.from({ length: Math.min(n, itens.length) }, async () => {
     while (i < itens.length) { const k = i++; out[k] = await fn(itens[k]); }
