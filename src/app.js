@@ -130,7 +130,7 @@ app.get('/api/resumo', auth, h(async (_req, res) => {
     reunioes: await db('reunioes').join('leads', 'leads.id', 'reunioes.lead_id').where('reunioes.status', 'marcada')
       .andWhere('reunioes.inicio', '>=', new Date().toISOString().slice(0, 10)).orderBy('reunioes.inicio').limit(10)
       .select('reunioes.*', 'leads.nome', 'leads.empresa', 'leads.telefone'),
-    integracoes: { whatsapp: wa.configurado(), ia: sdr.configurado(), google: await agenda.conectado(), google_disponivel: agenda.gOk() },
+    integracoes: { whatsapp: wa.configurado(), ia: sdr.configurado(), ia_nome: require('./llm').nomeProvedor(), google: await agenda.conectado(), google_disponivel: agenda.gOk() },
   });
 }));
 

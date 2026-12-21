@@ -32,7 +32,7 @@ nav a[aria-current=page]{background:var(--p2);color:var(--ink)}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--p2);border:1px solid var(--ln);font-size:13px;color:var(--mu)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--financeiro);flex:none;display:inline-block}
 .dot.off{background:#5b6170}.dot.warn{background:var(--assistente)}
-main{padding-block:20px 60px}
+main.wrap{padding-top:24px;padding-bottom:60px}
 .card{background:var(--p);border:1px solid var(--ln);border-radius:16px;padding:18px}
 .card h3{font-size:17px;margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
 .note{font-size:13px;color:var(--mu)}
@@ -83,10 +83,10 @@ label{display:block;font-size:13px;color:var(--mu);margin:12px 0 4px}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--p2);border:1px solid var(--ln);padding:10px 16px;border-radius:12px;z-index:9}
 
 /* ---- Estúdio ---- */
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(210px,1fr);gap:10px;overflow-x:auto;padding-bottom:6px}
-.colb{background:var(--p);border:1px solid var(--ln);border-radius:14px;padding:10px;min-height:160px}
+.board{display:grid;grid-template-columns:repeat(7,minmax(140px,1fr));gap:8px;overflow-x:auto;padding-bottom:6px}
+.colb{background:var(--bg);border:1px solid var(--ln);border-radius:12px;padding:8px;min-height:160px}
 .colb h4{margin:0 0 8px;font-size:13px;color:var(--mu);display:flex;justify-content:space-between;font-weight:600}
-.dm{display:block;width:100%;text-align:left;background:var(--p2);border:1px solid var(--ln);border-radius:10px;padding:10px;margin-bottom:8px;font-size:14px}
+.dm{display:block;width:100%;text-align:left;background:var(--p2);border:1px solid var(--ln);border-radius:10px;padding:9px;margin-bottom:8px;font-size:13px;line-height:1.35}
 .dm:hover{border-color:var(--ac)}.dm small{display:block;color:var(--mu);font-size:12px;margin-top:2px}
 .vivo{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ac)}
 .vivo:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ac);animation:pul 1.4s infinite}
@@ -109,7 +109,7 @@ label{display:block;font-size:13px;color:var(--mu);margin:12px 0 4px}
 .dec{border:1px solid var(--ac);background:#1ec87a12;border-radius:14px;padding:16px;margin-bottom:16px}
 textarea.sm{min-height:110px}
 @media(max-width:1080px){.grid,.leads{grid-template-columns:minmax(0,1fr)}.areas{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}
-@media(max-width:640px){.kp{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.board{grid-template-columns:minmax(0,1fr)}.colb{min-height:0}.kp{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -143,11 +143,8 @@ textarea.sm{min-height:110px}
   <!-- ESTÚDIO -->
   <section id="estudio" class="view" hidden>
     <div class="kp" id="eKp"></div>
-    <div class="grid" style="margin-top:16px">
-      <div class="col">
-        <div class="card"><h3>Quadro de produção <span class="note" id="eVivo"></span></h3><div class="board" id="eBoard"></div></div>
-      </div>
-      <div class="col">
+    <div class="card" style="margin-top:16px"><h3>Quadro de produção <span class="note" id="eVivo"></span></h3><div class="board" id="eBoard"></div></div>
+    <div class="two" style="margin-top:16px">
         <form class="card" id="fDem"><h3>Nova demanda</h3>
           <p class="note">Envie o briefing. O Diretor Geral monta o plano, a equipe executa, revisa e audita, e a entrega volta para a sua aprovação.</p>
           <label for="dCli">Cliente</label><select id="dCli"></select>
@@ -157,7 +154,6 @@ textarea.sm{min-height:110px}
           <p class="err" id="dErr"></p><button class="btn go" id="dBtn" style="width:100%">Enviar para a equipe</button>
         </form>
         <div class="card"><h3>Equipe ao vivo</h3><ul class="feed" id="eFeed"></ul></div>
-      </div>
     </div>
   </section>
 
@@ -458,7 +454,7 @@ async function config(){
   $('cHor').textContent='Próximos horários que o SDR vai oferecer: '+(c.horarios.map(h=>h.rotulo).join(' · ')||'nenhum');
   const I=r.integracoes;
   $('ints').innerHTML=`<div class="int"><span class="dot ${I.whatsapp?'':'off'}"></span>WhatsApp Business ${I.whatsapp?'<button class="btn go" id="regWh" style="margin-left:auto">Ligar mensagens ao SDR</button>':'— falta configurar na Vercel'}</div>
-   <div class="int"><span class="dot ${I.ia?'':'off'}"></span>IA (Claude) ${I.ia?'ativa':'— falta a chave ANTHROPIC_API_KEY'}</div>
+   <div class="int"><span class="dot ${I.ia?'':'off'}"></span>IA ${I.ia?esc(I.ia_nome)+' ativa':'— falta a chave GEMINI_API_KEY (gratuita) ou ANTHROPIC_API_KEY'}</div>
    <div class="int"><span class="dot ${I.google?'':'off'}"></span>Google Agenda ${I.google?'conectado':I.google_disponivel?'<a class="btn go" href="/api/google/conectar" style="margin-left:auto;text-decoration:none">Conectar</a>':'— falta configurar na Vercel'}</div>`;
   if($('regWh'))$('regWh').onclick=async()=>{try{await api('/api/whatsapp/registrar-webhook',{method:'POST'});toast('WhatsApp ligado ao SDR')}catch(x){toast(x.message)}};
 }

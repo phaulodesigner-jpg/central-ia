@@ -36,7 +36,7 @@ module.exports = function rotas(app, { auth, h }) {
         const ts = await db('tarefas').where({ demanda_id: d.id }).whereIn('status', d.etapa === 'execucao' ? ['pendente', 'ajuste'] : ['feito']);
         for (const t of ts) quem.push(d.etapa === 'execucao' ? t.agente : { design: 'diretor_arte', conteudo: 'revisor', tecnologia: 'analista_dados' }[POR_ID[t.agente].setor]);
       }
-      for (const a of quem) (ocupados[a] ||= []).push({ id: d.id, titulo: d.titulo });
+      for (const a of new Set(quem)) (ocupados[a] ||= []).push({ id: d.id, titulo: d.titulo });
     }
     const contagem = await db('tarefas').select('agente').count('* as n').groupBy('agente');
     const registros = await db('registros').leftJoin('demandas', 'demandas.id', 'registros.demanda_id')

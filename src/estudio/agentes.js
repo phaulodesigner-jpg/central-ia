@@ -127,4 +127,12 @@ const EXECUCAO = AGENTES.filter(a => a.tipo === 'execucao').map(a => a.id);
 const ESTRATEGIA = AGENTES.filter(a => a.tipo === 'estrategia').map(a => a.id);
 const REVISOR_DO_SETOR = { design: 'diretor_arte', conteudo: 'revisor', tecnologia: 'analista_dados' };
 
+
+// Ordem oficial do documento "Equipe ideal" (01 a 25).
+const ORDEM = ['diretor_geral', 'gerente_projetos', 'estrategista', 'analista_mercado', 'branding', 'diretor_criativo', 'diretor_arte',
+  'designer', 'editor_imagem', 'motion', 'editor_video', 'diretor_audiovisual', 'roteirista', 'copywriter', 'redator', 'social_media',
+  'gestor_trafego', 'dev_sites', 'ux_ui', 'seo', 'automacao', 'analista_dados', 'sdr_comercial', 'revisor', 'auditor'];
+AGENTES.sort((a, b) => ORDEM.indexOf(a.id) - ORDEM.indexOf(b.id));
+if (AGENTES.length !== 25 || ORDEM.some(id => !POR_ID[id])) throw new Error('lista de agentes inconsistente');
+
 module.exports = { AGENTES, POR_ID, EXECUCAO, ESTRATEGIA, REVISOR_DO_SETOR };
