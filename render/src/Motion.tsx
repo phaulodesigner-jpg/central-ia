@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, Audio, Easing, Img, interpolate, Sequence, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
-import { comAlfa, destaqueParaTexto, luminancia, textoSobre } from './cores';
+import { comAlfa, contraste, destaqueParaTexto, luminancia, misturar, textoSobre } from './cores';
 import { calcularTempos, FPS } from './tempo';
 import { MotionProps, Paleta } from './tipos';
 
@@ -211,11 +211,13 @@ const Legenda: React.FC<{ c: Cores; texto: string; durFrames: number }> = ({ c, 
   const visiveis = ws.slice(ws0, ws0 + tamBloco);
   const entraBloco = interpolate(f, [marcas[ws0] - 4, marcas[ws0] + 4], [0, 1], { ...clamp, easing: SAI });
   const aparece = interpolate(f, [0, 8], [0, 1], clamp) * interpolate(f, [durFrames - 6, durFrames], [1, 0], clamp);
+  // Caixa da legenda sempre com contraste para o texto (a 'superfície' da paleta pode ser escura num fundo claro).
+  const caixa = contraste(c.superficie, c.texto) >= 4.5 ? c.superficie : c.claro ? '#FFFFFF' : misturar(c.fundo, '#FFFFFF', 0.08);
   return (
     <div style={{ position: 'absolute', left: M.esq, right: M.dir, bottom: M.base, opacity: aparece }}>
       <div style={{
         display: 'inline-flex', flexWrap: 'wrap', gap: '0 14px', padding: '22px 28px', borderRadius: 24,
-        background: comAlfa(c.superficie, c.claro ? 0.92 : 0.82), border: `1px solid ${comAlfa(c.texto, 0.1)}`,
+        background: comAlfa(caixa, c.claro ? 0.94 : 0.86), border: `1px solid ${comAlfa(c.texto, 0.1)}`,
         boxShadow: `0 20px 50px ${comAlfa('#000000', c.claro ? 0.08 : 0.3)}`,
         transform: `translateY(${(1 - entraBloco) * 16}px)`,
       }}>
