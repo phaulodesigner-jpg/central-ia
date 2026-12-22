@@ -151,6 +151,16 @@ async function migrate() {
     t.timestamp('criado_em').defaultTo(db.fn.now());
     t.timestamp('atualizado_em').defaultTo(db.fn.now());
   });
+  if (!(await db.schema.hasColumn('demandas', 'pecas'))) await db.schema.alterTable('demandas', t => { t.text('pecas'); });
+  await table('midias', t => {
+    t.increments('id');
+    t.integer('demanda_id').notNullable().index();
+    t.string('tipo', 30).notNullable(); // narracao
+    t.string('mime', 60);
+    t.text('dados'); // base64
+    t.float('duracao');
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
   await table('tarefas', t => {
     t.increments('id');
     t.integer('demanda_id').notNullable().index();

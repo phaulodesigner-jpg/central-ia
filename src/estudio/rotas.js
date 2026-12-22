@@ -1,7 +1,7 @@
 // Rotas do PhauloDesign Studio IA.
 const crypto = require('crypto');
 const { waitUntil } = require('@vercel/functions');
-const { db, evento, webhookToken } = require('../db');
+const { db, evento, webhookToken, getConfig, setConfig } = require('../db');
 const { AGENTES, POR_ID } = require('./agentes');
 const motor = require('./motor');
 
@@ -14,15 +14,45 @@ function acionar(req) {
   waitUntil(fetch(`${base}/api/estudio/trabalhar`, { method: 'POST', headers: { 'x-estudio': tokenTrabalho() } }).catch(() => {}));
 }
 
+// Equipe 24h: um agendador dentro do próprio banco (pg_cron do Supabase) chama o trabalhador a cada minuto.
+// Assim nenhuma demanda fica parada, mesmo sem ninguém com o painel aberto.
+let pulso = { estado: 'desconhecido' };
+async function garantirPulso(req) {
+  if (pulso.estado === 'ativo' || pulso.estado === 'configurando') return;
+  if (db.client.config.client !== 'pg') { pulso = { estado: 'indisponivel', motivo: 'banco local' }; return; }
+  const dominio = process.env.VERCEL_PROJECT_PRODUCTION_URL || req.get('host');
+  const url = `${process.env.BASE_URL || 'https://' + dominio}/api/estudio/trabalhar`;
+  pulso = { estado: 'configurando' };
+  try {
+    const salvo = await getConfig('pulso');
+    let atual = salvo; try { if (typeof salvo === 'string') atual = JSON.parse(salvo); } catch {}
+    if (atual?.url !== url || atual?.versao !== 1) {
+      await db.raw('create extension if not exists pg_cron');
+      await db.raw('create extension if not exists pg_net');
+      const existe = await db.raw("select 1 from cron.job where jobname = 'estudio-pulso'");
+      if ((existe.rows || []).length) await db.raw("select cron.unschedule('estudio-pulso')");
+      const cabecalhos = JSON.stringify({ 'x-estudio': tokenTrabalho(), 'Content-Type': 'application/json' }).replace(/'/g, "''");
+      const comando = `select net.http_post(url := '${url.replace(/'/g, "''")}', headers := '${cabecalhos}'::jsonb, body := '{}'::jsonb, timeout_milliseconds := 5000)`;
+      await db.raw('select cron.schedule(?, ?, ?)', ['estudio-pulso', '* * * * *', comando]);
+      await setConfig('pulso', JSON.stringify({ url, versao: 1, em: new Date().toISOString() }));
+    }
+    pulso = { estado: 'ativo' };
+  } catch (e) {
+    console.error('pulso 24h:', e.message);
+    pulso = { estado: 'erro', motivo: e.message.slice(0, 200) };
+  }
+}
+
 module.exports = function rotas(app, { auth, h }) {
   app.post('/api/estudio/trabalhar', h(async (req, res) => {
     if (req.get('x-estudio') !== tokenTrabalho()) return res.sendStatus(401);
     const r = await motor.trabalhar(Number(process.env.ESTUDIO_LIMITE_MS) || 120000);
-    if (r.pendentes > 0 && r.feitas > 0) acionar(req);
+    if (r.pendentes > 0 && r.feitas > 0 && pulso.estado !== 'ativo') acionar(req);
     res.json(r);
   }));
 
   app.get('/api/estudio', auth, h(async (req, res) => {
+    garantirPulso(req).catch(() => {});
     const demandas = await db('demandas').leftJoin('clientes', 'clientes.id', 'demandas.cliente_id')
       .select('demandas.id', 'demandas.titulo', 'demandas.etapa', 'demandas.prazo', 'demandas.rodada', 'demandas.erro', 'demandas.trabalhando_ate', 'demandas.criado_em', 'demandas.atualizado_em', 'clientes.nome as cliente')
       .orderBy('demandas.id', 'desc').limit(100);
@@ -30,7 +60,7 @@ module.exports = function rotas(app, { auth, h }) {
     // Quem está trabalhando agora: agentes das etapas em andamento.
     const ocupados = {};
     for (const d of ativas) {
-      const quem = { planejamento: ['diretor_geral', 'gerente_projetos'], estrategia: [], conceito: ['diretor_criativo'], execucao: [], revisao: [], auditoria: ['auditor'] }[d.etapa];
+      const quem = { planejamento: ['diretor_geral', 'gerente_projetos'], estrategia: [], conceito: ['diretor_criativo'], execucao: [], revisao: [], auditoria: ['auditor'], producao: ['diretor_arte', 'designer', 'motion', 'diretor_audiovisual'] }[d.etapa];
       if (d.etapa === 'estrategia') { try { quem.push(...JSON.parse((await db('demandas').where({ id: d.id }).first()).plano).pesquisa); } catch { quem.push('estrategista'); } }
       if (d.etapa === 'execucao' || d.etapa === 'revisao') {
         const ts = await db('tarefas').where({ demanda_id: d.id }).whereIn('status', d.etapa === 'execucao' ? ['pendente', 'ajuste'] : ['feito']);
@@ -52,6 +82,7 @@ module.exports = function rotas(app, { auth, h }) {
         entregues: demandas.filter(d => d.etapa === 'entregue').length,
         agentes_ativos: Object.keys(ocupados).length,
       },
+      pulso: pulso.estado,
     });
   }));
 
@@ -59,7 +90,7 @@ module.exports = function rotas(app, { auth, h }) {
     const d = await db('demandas').where({ id: Number(req.params.id) }).first();
     if (!d) return res.status(404).json({ erro: 'Demanda não encontrada.' });
     res.json({
-      demanda: { ...d, plano: d.plano ? JSON.parse(d.plano) : null, auditoria: d.auditoria ? JSON.parse(d.auditoria) : null },
+      demanda: { ...d, plano: d.plano ? JSON.parse(d.plano) : null, auditoria: d.auditoria ? JSON.parse(d.auditoria) : null, pecas: d.pecas ? JSON.parse(d.pecas) : null },
       cliente: d.cliente_id ? await db('clientes').where({ id: d.cliente_id }).first() : null,
       tarefas: await db('tarefas').where({ demanda_id: d.id }).orderBy('id'),
       registros: await db('registros').where({ demanda_id: d.id }).orderBy('id'),
@@ -90,10 +121,55 @@ module.exports = function rotas(app, { auth, h }) {
     res.json({ ok: true, id });
   }));
 
+  // Gera (ou refaz) as peças finais de uma demanda já auditada, sem mudar a etapa.
+  app.post('/api/estudio/demandas/:id/pecas', auth, h(async (req, res) => {
+    const d = await db('demandas').where({ id: Number(req.params.id) }).first();
+    if (!d) return res.status(404).json({ erro: 'Demanda não encontrada.' });
+    if (!['aprovacao', 'entregue'].includes(d.etapa)) return res.status(409).json({ erro: 'As peças são geradas depois da auditoria.' });
+    const ok = await db('demandas').where({ id: d.id }).andWhere('trabalhando_ate', '<', Date.now()).update({ trabalhando_ate: Date.now() + 120000 });
+    if (!ok) return res.status(409).json({ erro: 'A equipe já está trabalhando nesta demanda.' });
+    try { res.json({ ok: true, pecas: await motor.gerarPecas(d) }); }
+    finally { await db('demandas').where({ id: d.id }).update({ trabalhando_ate: 0 }); }
+  }));
+
+  // Narração do motion (WAV).
+  app.get('/api/estudio/demandas/:id/narracao', auth, h(async (req, res) => {
+    const m = await db('midias').where({ demanda_id: Number(req.params.id), tipo: 'narracao' }).orderBy('id', 'desc').first();
+    if (!m) return res.status(404).json({ erro: 'Esta demanda ainda não tem narração.' });
+    res.set('Content-Type', m.mime || 'audio/wav').set('Cache-Control', 'private, max-age=300').send(Buffer.from(m.dados, 'base64'));
+  }));
+
+  // Gera a narração de novo (por exemplo, depois que o limite diário gratuito da voz renovar).
+  app.post('/api/estudio/demandas/:id/narracao', auth, h(async (req, res) => {
+    const d = await db('demandas').where({ id: Number(req.params.id) }).first();
+    if (!d?.pecas) return res.status(409).json({ erro: 'Gere as peças antes da narração.' });
+    const pec = JSON.parse(d.pecas);
+    try {
+      const dur = await motor.gerarNarracao(d, pec);
+      pec.narracao = dur ? { ok: true, duracao: Math.round(dur * 10) / 10 } : { ok: false, erro: 'sem roteiro para narrar' };
+    } catch (e) { pec.narracao = { ok: false, erro: e.message }; }
+    await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(pec) });
+    if (!pec.narracao.ok) return res.status(502).json({ erro: pec.narracao.erro });
+    res.json({ ok: true, narracao: pec.narracao });
+  }));
+
+  // Projetos finalizados: material pronto para baixar e enviar ao cliente.
+  app.get('/api/estudio/projetos', auth, h(async (req, res) => {
+    const ds = await db('demandas').leftJoin('clientes', 'clientes.id', 'demandas.cliente_id')
+      .whereIn('demandas.etapa', ['producao', 'entregue'])
+      .select('demandas.id', 'demandas.titulo', 'demandas.etapa', 'demandas.pecas', 'demandas.atualizado_em', 'clientes.nome as cliente')
+      .orderBy('demandas.atualizado_em', 'desc').limit(200);
+    res.json({ projetos: ds.map(d => {
+      let p = null; try { p = d.pecas ? JSON.parse(d.pecas) : null; } catch {}
+      return { id: d.id, titulo: d.titulo, cliente: d.cliente, etapa: d.etapa, atualizado_em: d.atualizado_em,
+        artes: p ? p.artes.reduce((n, a) => n + a.slides.length, 0) : 0, motion: !!p?.vinheta?.cenas?.length, narracao: p?.narracao || null };
+    }) });
+  }));
+
   app.post('/api/estudio/demandas/:id/decidir', auth, h(async (req, res) => {
     try {
       await motor.decidirCeo(Number(req.params.id), req.body?.acao === 'aprovar' ? 'aprovar' : 'ajustar', req.body?.comentario, req.user.email);
-      if (req.body?.acao !== 'aprovar') acionar(req);
+      acionar(req);
       res.json({ ok: true });
     } catch (e) { res.status(400).json({ erro: e.message }); }
   }));

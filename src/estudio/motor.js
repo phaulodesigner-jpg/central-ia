@@ -3,8 +3,9 @@
 const { db, evento } = require('../db');
 const { POR_ID, EXECUCAO, ESTRATEGIA, REVISOR_DO_SETOR } = require('./agentes');
 const { chamar } = require('./ia');
+const voz = require('../voz');
 
-const ETAPAS_ATIVAS = ['planejamento', 'estrategia', 'conceito', 'execucao', 'revisao', 'auditoria'];
+const ETAPAS_ATIVAS = ['planejamento', 'estrategia', 'conceito', 'execucao', 'revisao', 'auditoria', 'producao'];
 const MAX_VERSOES = 3;      // execução original + até 2 ajustes por tarefa
 const MAX_AUDITORIAS = 2;   // auditoria pode devolver o trabalho uma vez
 
@@ -205,12 +206,107 @@ async function auditoria(d) {
     return;
   }
   await registrar(d.id, 'auditor', a.aprovado ? `Aprovou a entrega (nota ${a.nota})` : `Enviou ao CEO com ressalvas (nota ${a.nota})`);
+  await liberarParaCeo(d, a, rodada);
+}
+
+async function liberarParaCeo(d, a, rodada) {
   await atualizar(d.id, { auditoria: JSON.stringify(a), rodada, etapa: 'aprovacao' });
   await db('aprovacoes').insert({ area: 'estudio', tipo: 'estudio', titulo: `Entrega pronta: ${d.titulo}`, detalhe: `Nota da auditoria: ${a.nota}/10. ${a.resumo_executivo}`, payload: JSON.stringify({ demanda_id: d.id }) });
   await evento('estudio', `Entrega pronta para sua aprovação: ${d.titulo}`);
 }
 
-const ETAPA_FN = { planejamento, estrategia, conceito, execucao, revisao, auditoria };
+// ---------- Peças finais ----------
+// Agentes cujo trabalho vira peça visual pronta (artes em PNG e vinheta em vídeo, desenhadas no painel).
+const VISUAIS = new Set(['designer', 'editor_imagem', 'motion', 'social_media', 'editor_video', 'diretor_audiovisual', 'roteirista', 'diretor_arte', 'branding']);
+const HEX = { type: 'string', description: 'cor em hexadecimal, ex.: #1EC87A' };
+const SCHEMA_PECAS = {
+  type: 'object', additionalProperties: false, required: ['paleta', 'estilo', 'artes', 'vinheta'],
+  properties: {
+    paleta: { type: 'object', additionalProperties: false, required: ['fundo', 'superficie', 'destaque', 'texto', 'texto_suave'],
+      properties: { fundo: HEX, superficie: HEX, destaque: HEX, texto: HEX, texto_suave: HEX } },
+    estilo: { type: 'string', enum: ['minimalista', 'impacto', 'elegante', 'vibrante'] },
+    artes: { type: 'array', description: 'De 1 a 6 peças estáticas prontas para publicar.', items: {
+      type: 'object', additionalProperties: false, required: ['nome', 'formato', 'slides', 'cta'],
+      properties: {
+        nome: { type: 'string', description: 'ex.: Post 1 — Lançamento' },
+        formato: { type: 'string', enum: ['feed', 'story', 'quadrado'], description: 'feed 1080x1350, story 1080x1920, quadrado 1080x1080. Carrossel = feed com vários slides.' },
+        slides: { type: 'array', description: '1 slide = post único; 2 a 8 = carrossel.', items: {
+          type: 'object', additionalProperties: false, required: ['chamada', 'texto', 'destaque'],
+          properties: {
+            chamada: { type: 'string', description: 'título da peça, até 60 caracteres' },
+            texto: { type: 'string', description: 'apoio curto, até 160 caracteres; pode ser vazio' },
+            destaque: { type: 'string', description: 'uma palavra ou expressão da chamada para destacar na cor de destaque; pode ser vazio' },
+          } } },
+        cta: { type: 'string', description: 'chamada para ação curta, até 30 caracteres; pode ser vazio' },
+      } } },
+    vinheta: { type: 'object', additionalProperties: false, required: ['cenas', 'cta', 'narracao_final'],
+      description: 'Motion vertical narrado, de 15 a 40 segundos, com 3 a 6 cenas, baseado no roteiro aprovado. Sempre preencha: todo projeto recebe um vídeo curto.',
+      properties: {
+        cenas: { type: 'array', items: { type: 'object', additionalProperties: false,
+          required: ['texto', 'subtexto', 'narracao'],
+          properties: { texto: { type: 'string', description: 'texto na tela, até 40 caracteres' }, subtexto: { type: 'string', description: 'até 70 caracteres; pode ser vazio' }, narracao: { type: 'string', description: 'o que a voz fala nesta cena: 1 ou 2 frases curtas e naturais, em português do Brasil' } } } },
+        cta: { type: 'string', description: 'texto final na tela, até 30 caracteres' },
+        narracao_final: { type: 'string', description: 'frase final da voz com a chamada para ação' },
+      } },
+  },
+};
+
+const corte = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+const hexOk = (c, pad) => (/^#[0-9a-f]{6}$/i.test(String(c || '').trim()) ? String(c).trim() : pad);
+
+async function gerarPecas(d) {
+  const ts = await db('tarefas').where({ demanda_id: d.id });
+  const ag = POR_ID.diretor_arte;
+  const p = await chamar({
+    system: personaSistema(ag) + '\nAgora você finaliza as peças: transforma o trabalho aprovado em artes prontas que serão desenhadas automaticamente em modelos tipográficos (sem fotos). Use as cores da marca do cliente; garanta contraste alto entre texto e fundo.',
+    user: `${await contexto(d)}\n\nCONCEITO APROVADO:\n${corte(d.conceito, 4000)}\n\nENTREGAS APROVADAS:\n${ts.map(t => `=== ${POR_ID[t.agente].nome}\n${corte(t.saida, 3500)}`).join('\n\n')}\n\nMonte as peças finais exatamente com os textos aprovados (posts, carrosséis, stories pedidos no briefing). Monte também o motion narrado: use o roteiro aprovado, se houver; senão, crie um a partir do conceito e das copies.`,
+    schema: SCHEMA_PECAS, effort: 'medium', max_tokens: 6000,
+  });
+  const pal = p.paleta || {};
+  const limpo = {
+    paleta: { fundo: hexOk(pal.fundo, '#101418'), superficie: hexOk(pal.superficie, '#1b2128'), destaque: hexOk(pal.destaque, '#1ec87a'), texto: hexOk(pal.texto, '#ffffff'), texto_suave: hexOk(pal.texto_suave, '#b8c2cc') },
+    estilo: ['minimalista', 'impacto', 'elegante', 'vibrante'].includes(p.estilo) ? p.estilo : 'minimalista',
+    artes: (p.artes || []).slice(0, 6).map(a => ({
+      nome: corte(a.nome, 60), formato: ['feed', 'story', 'quadrado'].includes(a.formato) ? a.formato : 'feed', cta: corte(a.cta, 30),
+      slides: (a.slides || []).slice(0, 8).map(s => ({ chamada: corte(s.chamada, 70), texto: corte(s.texto, 180), destaque: corte(s.destaque, 40) })).filter(s => s.chamada),
+    })).filter(a => a.slides.length),
+    vinheta: { cenas: (p.vinheta?.cenas || []).slice(0, 6).map(c => ({ texto: corte(c.texto, 44), subtexto: corte(c.subtexto, 80), narracao: corte(c.narracao, 260) })).filter(c => c.texto), cta: corte(p.vinheta?.cta, 30), narracao_final: corte(p.vinheta?.narracao_final, 200) },
+  };
+  await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(limpo) });
+  const nArtes = limpo.artes.reduce((n, a) => n + a.slides.length, 0);
+  await registrar(d.id, 'diretor_arte', `Finalizou ${nArtes} arte(s)${limpo.vinheta.cenas.length ? ' e a vinheta animada' : ''}`);
+  return limpo;
+}
+
+// Narração do motion com a voz do Google; o vídeo é montado no painel sincronizado com ela.
+async function gerarNarracao(d, pec) {
+  const v = pec.vinheta;
+  const falas = [...v.cenas.map(c => c.narracao), v.narracao_final].filter(Boolean);
+  if (!falas.length) return null;
+  const wav = await voz.falar(falas.join('\n\n'));
+  const duracao = voz.duracaoWav(wav);
+  await db('midias').where({ demanda_id: d.id, tipo: 'narracao' }).del();
+  await db('midias').insert({ demanda_id: d.id, tipo: 'narracao', mime: 'audio/wav', dados: wav.toString('base64'), duracao });
+  return duracao;
+}
+
+async function producao(d) {
+  const pec = d.pecas && d.producao_pecas_ok ? JSON.parse(d.pecas) : await gerarPecas(d);
+  try {
+    const dur = await gerarNarracao(d, pec);
+    pec.narracao = dur ? { ok: true, duracao: Math.round(dur * 10) / 10 } : { ok: false, erro: 'sem roteiro para narrar' };
+    if (dur) await registrar(d.id, 'diretor_audiovisual', `Gravou a narração (${Math.round(dur)} s) e sincronizou o motion`);
+  } catch (e) {
+    pec.narracao = { ok: false, erro: e.message };
+    await registrar(d.id, 'diretor_audiovisual', `Narração não gerada: ${e.message}. O motion segue sem voz; dá para gerar de novo na aba Projetos.`);
+  }
+  await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(pec) });
+  await atualizar(d.id, { etapa: 'entregue' });
+  await registrar(d.id, 'gerente_projetos', 'Material final pronto na aba Projetos');
+  await evento('estudio', `Material pronto para baixar: ${d.titulo}`);
+}
+
+const ETAPA_FN = { planejamento, estrategia, conceito, execucao, revisao, auditoria, producao };
 
 // ---------- Trabalhador ----------
 // Processa etapas enquanto houver tempo; cada demanda é travada enquanto um trabalhador cuida dela.
@@ -247,8 +343,8 @@ async function decidirCeo(demanda_id, acao, comentario, usuario) {
   await db('aprovacoes').where({ status: 'pendente', tipo: 'estudio' }).andWhere('payload', 'like', `%"demanda_id":${demanda_id}}%`)
     .update({ status: acao === 'aprovar' ? 'aprovado' : 'recusado', decidido_por: usuario, decidido_em: db.fn.now() });
   if (acao === 'aprovar') {
-    await atualizar(d.id, { etapa: 'entregue' });
-    await registrar(d.id, 'ceo', 'CEO aprovou a entrega');
+    await atualizar(d.id, { etapa: 'producao' });
+    await registrar(d.id, 'ceo', 'CEO aprovou a entrega; a produção do material final começou');
     await evento('estudio', `${usuario} aprovou: ${d.titulo}`);
     return;
   }
@@ -260,4 +356,4 @@ async function decidirCeo(demanda_id, acao, comentario, usuario) {
   await evento('estudio', `${usuario} pediu ajustes em: ${d.titulo}`);
 }
 
-module.exports = { trabalhar, decidirCeo, ETAPAS_ATIVAS };
+module.exports = { trabalhar, decidirCeo, gerarPecas, gerarNarracao, ETAPAS_ATIVAS };
