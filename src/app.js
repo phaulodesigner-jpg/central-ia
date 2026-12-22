@@ -226,6 +226,7 @@ app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['htm
 estudio(app, { auth, h });
 
 app.use((err, _req, res, _next) => {
+  if (err.status === 400) return res.status(400).json({ erro: err.message });
   console.error(err);
   res.status(500).json({ erro: 'Erro interno. Tente novamente.' });
 });

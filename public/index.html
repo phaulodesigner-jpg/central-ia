@@ -120,6 +120,23 @@ textarea.sm{min-height:110px}
 .st i{width:9px;height:9px;border-radius:50%;background:#1ec87a;box-shadow:0 0 0 3px rgba(30,200,122,.18)}
 .st.trab{color:#f5b942}.st.trab i{background:#f5b942;box-shadow:0 0 0 3px rgba(245,185,66,.2);animation:pulsa 1.2s ease-in-out infinite}
 @keyframes pulsa{50%{box-shadow:0 0 0 6px rgba(245,185,66,0)}}
+.chat{display:flex;flex-direction:column;height:calc(100vh - 150px);min-height:480px;padding:0;overflow:hidden}
+.chat-topo{padding:16px 20px;border-bottom:1px solid var(--ln,#1e3a52);display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.chat-msgs{flex:1;min-height:0;overflow-y:auto;padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+.tcm{display:flex;gap:10px;align-items:flex-start;max-width:820px}.tcm.eu{align-self:flex-end;flex-direction:row-reverse}
+.av{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff}.av.sm{width:26px;height:26px;font-size:10px}
+.tcm.eu .av{color:#04170d}
+.tcb{background:var(--bg2,#132a3e);border:1px solid var(--ln,#1e3a52);border-radius:14px;padding:10px 14px;min-width:0}
+.tcm.eu .tcb{background:rgba(30,200,122,.10);border-color:rgba(30,200,122,.35)}
+.tcb>header{background:none;border:0;padding:0;position:static;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px;font-size:13px}.tcb>header small{color:var(--mu,#8aa0b4)}.tcb>header time{color:var(--mu,#8aa0b4);font-size:11px;margin-left:auto}
+.tcb .md p{margin:.3em 0}.men{color:#1ec87a;font-weight:600;text-decoration:none}
+.tcd{margin:4px 0;color:var(--mu,#8aa0b4);font-size:13px;display:flex;gap:4px;align-items:center}.tcd i{width:6px;height:6px;border-radius:50%;background:#1ec87a;animation:dg 1s infinite}.tcd i:nth-child(2){animation-delay:.15s}.tcd i:nth-child(3){animation-delay:.3s}
+@keyframes dg{0%,100%{opacity:.25}50%{opacity:1}}
+.chat-pe{position:relative;border-top:1px solid var(--ln,#1e3a52);padding:12px 16px;display:flex;gap:10px;align-items:flex-end}
+.chat-pe textarea{flex:1;resize:none;margin:0;height:auto!important;min-height:46px!important;max-height:140px}
+.chat-sug{position:absolute;left:16px;bottom:100%;margin-bottom:6px;width:min(420px,calc(100% - 32px));max-height:320px;overflow-y:auto;background:#0d1e2e;border:1px solid var(--ln,#1e3a52);border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.45);padding:6px;z-index:5}
+.chat-sug button{display:flex;gap:10px;align-items:center;width:100%;background:none;border:0;color:inherit;text-align:left;padding:8px;border-radius:8px;cursor:pointer;font:inherit}
+.chat-sug button.on,.chat-sug button:hover{background:rgba(30,200,122,.12)}.chat-sug small{display:block;color:var(--mu,#8aa0b4);font-size:12px}
 </style>
 </head>
 <body>
@@ -141,6 +158,7 @@ textarea.sm{min-height:110px}
   <nav>
     <a href="#estudio" data-v="estudio">Estúdio</a>
     <a href="#equipe" data-v="equipe">Equipe</a>
+    <a href="#chat" data-v="chat">Chat</a>
     <a href="#projetos" data-v="projetos">Projetos</a>
     <a href="#clientes" data-v="clientes">Clientes</a>
     <a href="#central" data-v="central">Comercial</a>
@@ -170,6 +188,19 @@ textarea.sm{min-height:110px}
 
   <!-- DEMANDA -->
   <section id="demanda" class="view" hidden><div id="dmBody"><p class="note">Carregando…</p></div></section>
+
+  <!-- CHAT DA EQUIPE -->
+  <section id="chat" class="view" hidden>
+    <div class="card chat">
+      <div class="chat-topo"><h3 style="margin:0">Chat da equipe</h3><span class="note">Marque quem deve responder com @, por exemplo @copywriter. Cite uma demanda com #número.</span></div>
+      <div class="chat-msgs" id="chMsgs"><p class="note">Carregando…</p></div>
+      <div class="chat-pe">
+        <div class="chat-sug" id="chSug" hidden></div>
+        <textarea id="chTxt" rows="2" placeholder="Escreva para a equipe… use @ para marcar um agente"></textarea>
+        <button class="btn go" id="chEnviar">Enviar</button>
+      </div>
+    </div>
+  </section>
 
   <!-- PROJETOS -->
   <section id="projetos" class="view" hidden>
@@ -297,6 +328,7 @@ function route(){
   if(v==='equipe'){equipe();timer=setInterval(equipe,5000)}
   if(v==='clientes')clientes();
   if(v==='projetos'){projetos();timer=setInterval(projetos,8000)}
+  if(v==='chat'){chUlt=0;$('chMsgs').innerHTML='<p class="note">Carregando…</p>';chatCarregar(true);timer=setInterval(()=>chatCarregar(),3000)}
   if(v==='central'){central();timer=setInterval(central,5000)}
   if(v==='leads'){lista();timer=setInterval(()=>{lista();if(sel)detalhe(sel,true)},5000)}
   if(v==='config')config();
@@ -419,6 +451,57 @@ async function demanda(id){
   document.querySelectorAll('[data-cp]').forEach(b=>b.onclick=()=>{const t=d.tarefas.find(x=>x.id===Number(b.dataset.cp));navigator.clipboard?.writeText(t.saida).then(()=>toast('Texto copiado'))});
 }
 
+
+// ---- chat da equipe ----
+let chUlt=0,chAg=[],chMsgs=[],chSugI=0,chSugL=[];
+const corAg=id=>{let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))%360;return `hsl(${h} 55% 45%)`};
+const iniciais=n=>n.split(/\s+/).filter(w=>w.length>2||/^[A-Z]/.test(w)).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+function chatTexto(t){return md(t).replace(/@([a-z0-9][a-z0-9-]*)/gi,(m,a)=>{const ag=chAg.find(x=>x.apelido===a.toLowerCase());return ag?`<span class="men">@${esc(ag.nome)}</span>`:m}).replace(/#(\d+)\b/g,'<a class="men" href="#demanda-$1">#$1</a>')}
+async function chatCarregar(rolar){
+  let d;try{d=await api('/api/estudio/chat'+(chUlt&&!rolar?'':''))}catch{return}
+  chAg=d.agentes;
+  const sig=JSON.stringify(d.mensagens.map(m=>[m.id,m.pendente,m.texto.length]));
+  if(sig===chatCarregar.sig)return;chatCarregar.sig=sig;
+  const box=$('chMsgs'),noFim=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+  box.innerHTML=d.mensagens.length?d.mensagens.map(m=>{const eu=m.autor==='ceo';const ag=chAg.find(a=>a.id===m.autor);const nome=eu?'Você (CEO)':ag?.nome||m.autor;
+    return `<div class="tcm ${eu?'eu':''}"><span class="av" style="background:${eu?'var(--ac)':corAg(m.autor)}">${eu?'CEO':iniciais(nome)}</span><div class="tcb"><header><b>${esc(nome)}</b>${ag?`<small>${esc(ag.depto)}</small>`:''}<time>${hora(m.criado_em)}</time></header>
+    ${m.pendente?'<p class="tcd"><i></i><i></i><i></i> digitando…</p>':`<div class="md">${chatTexto(m.texto)}</div>`}</div></div>`}).join('')
+    :'<p class="note" style="padding:20px">Nenhuma mensagem ainda. Experimente: <b>@diretor-geral qual o status das demandas?</b></p>';
+  if(rolar||noFim)box.scrollTop=box.scrollHeight;
+}
+function chatSugestoes(){
+  const ta=$('chTxt'),pos=ta.selectionStart,antes=ta.value.slice(0,pos),m=/@([a-z0-9-]*)$/i.exec(antes);
+  const sug=$('chSug');
+  if(!m){sug.hidden=true;return}
+  const q=m[1].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  chSugL=chAg.filter(a=>a.apelido.includes(q)||a.nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(q.replace(/-/g,' '))).slice(0,8);
+  if(!chSugL.length){sug.hidden=true;return}
+  chSugI=Math.min(chSugI,chSugL.length-1);
+  sug.innerHTML=chSugL.map((a,i)=>`<button type="button" class="${i===chSugI?'on':''}" data-ap="${a.apelido}"><span class="av sm" style="background:${corAg(a.id)}">${iniciais(a.nome)}</span><span><b>${esc(a.nome)}</b><small>@${a.apelido} · ${esc(a.depto)}</small></span></button>`).join('');
+  sug.hidden=false;
+  sug.querySelectorAll('[data-ap]').forEach(b=>b.onmousedown=e=>{e.preventDefault();chatEscolher(b.dataset.ap)});
+}
+function chatEscolher(ap){
+  const ta=$('chTxt'),pos=ta.selectionStart,antes=ta.value.slice(0,pos).replace(/@([a-z0-9-]*)$/i,'@'+ap+' ');
+  ta.value=antes+ta.value.slice(pos);ta.selectionStart=ta.selectionEnd=antes.length;ta.focus();$('chSug').hidden=true;chSugI=0;
+}
+async function chatEnviar(){
+  const ta=$('chTxt'),t=ta.value.trim();if(!t)return;
+  $('chEnviar').disabled=true;
+  try{const r=await api('/api/estudio/chat',{method:'POST',body:{texto:t}});ta.value='';if(!r.respondendo.length)toast('Mensagem enviada. Marque um agente com @ para ele responder.');chatCarregar.sig='';await chatCarregar(true)}catch(x){toast(x.message)}
+  $('chEnviar').disabled=false;ta.focus();
+}
+$('chTxt').addEventListener('input',()=>{chSugI=0;chatSugestoes()});
+$('chTxt').addEventListener('keydown',e=>{
+  const aberto=!$('chSug').hidden;
+  if(aberto&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();chSugI=(chSugI+(e.key==='ArrowDown'?1:-1)+chSugL.length)%chSugL.length;chatSugestoes();return}
+  if(aberto&&(e.key==='Enter'||e.key==='Tab')){e.preventDefault();chatEscolher(chSugL[chSugI].apelido);return}
+  if(aberto&&e.key==='Escape'){$('chSug').hidden=true;return}
+  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();chatEnviar()}
+});
+$('chTxt').addEventListener('blur',()=>setTimeout(()=>$('chSug').hidden=true,150));
+$('chEnviar').onclick=chatEnviar;
+
 async function projetos(){
   let d;try{d=await api('/api/estudio/projetos')}catch{return}
   $('pjLista').innerHTML=d.projetos.length?d.projetos.map(p=>`<div class="card pj"><div><h3 style="margin:0 0 4px">${esc(p.titulo)}</h3>
@@ -459,7 +542,7 @@ async function detalhe(id,silencioso){
   $('det').innerHTML=`<h3>${esc(L.empresa||L.nome||L.telefone)} <span class="tag">${esc(L.etapa)} · ${L.pontuacao} pts</span></h3>
    <p class="note">${esc([L.nome,L.telefone,L.necessidade,L.volume].filter(Boolean).join(' · '))}</p>
    ${d.reunioes.map(r=>`<p class="note">Reunião: ${esc(quando(r.inicio))}</p>`).join('')}
-   <div class="chat" id="dChat">${d.mensagens.map(m=>`<div class="msg ${m.direcao} ${m.autor==='humano'?'humano':''}">${esc(m.texto)}<time>${m.autor==='ia'?'IA':m.autor==='humano'?'Você':'Lead'} · ${hora(m.criado_em)}${m.tempo_ms?` · ${(m.tempo_ms/1000).toFixed(1).replace('.',',')} s`:''}</time></div>`).join('')}</div>
+   <div class="chat" id="dChat">${d.mensagens.map(m=>`<div class="tcm ${m.direcao} ${m.autor==='humano'?'humano':''}">${esc(m.texto)}<time>${m.autor==='ia'?'IA':m.autor==='humano'?'Você':'Lead'} · ${hora(m.criado_em)}${m.tempo_ms?` · ${(m.tempo_ms/1000).toFixed(1).replace('.',',')} s`:''}</time></div>`).join('')}</div>
    <form class="send" id="dForm"><input id="dMsg" placeholder="Responder como você (pausa a IA nesta conversa)" aria-label="Sua mensagem"><button class="btn go">Enviar</button></form>
    <p style="margin-top:10px"><button class="btn" id="dPausa">${L.ia_pausada?'Devolver para a IA':'Assumir conversa (pausar IA)'}</button></p>`;
   $('dMsg').value=keep;
@@ -474,14 +557,14 @@ let tId=null,tTel=String(Date.now()).slice(-8);
 async function tLeadView(){
   if(!tId){$('tChat').innerHTML='<p class="note">Ex.: "Oi! Vi o anúncio de vocês. Quanto custa?"</p>';return}
   const d=await api('/api/leads/'+tId),L=d.lead;
-  $('tChat').innerHTML=d.mensagens.map(m=>`<div class="msg ${m.direcao==='entrada'?'saida':''}">${esc(m.texto)}<time>${m.direcao==='entrada'?'Você (lead)':'SDR de IA'}${m.tempo_ms?` · ${(m.tempo_ms/1000).toFixed(1).replace('.',',')} s`:''}</time></div>`).join('');
+  $('tChat').innerHTML=d.mensagens.map(m=>`<div class="tcm ${m.direcao==='entrada'?'saida':''}">${esc(m.texto)}<time>${m.direcao==='entrada'?'Você (lead)':'SDR de IA'}${m.tempo_ms?` · ${(m.tempo_ms/1000).toFixed(1).replace('.',',')} s`:''}</time></div>`).join('');
   $('tChat').scrollTop=1e9;
   $('tLead').innerHTML=`<h3>Lead de teste <span class="tag">${esc(L.etapa)}</span></h3><p style="font:700 32px Inter,system-ui,sans-serif;margin:0;color:var(--ac)">${L.pontuacao}</p><p class="note">Pontuação de qualificação</p>`+
    [['Nome',L.nome],['Empresa',L.empresa],['Necessidade',L.necessidade],['Volume',L.volume],['Resumo',L.resumo],['Reunião',d.reunioes.map(r=>quando(r.inicio)).join(', ')]].map(r=>`<div class="row"><div>${r[0]}<small>${esc(r[1]||'—')}</small></div></div>`).join('');
 }
 $('tForm').addEventListener('submit',async e=>{e.preventDefault();const t=$('tIn').value.trim();if(!t)return;
   $('tIn').value='';$('tErr').textContent='';$('tBtn').disabled=true;
-  $('tChat').insertAdjacentHTML('beforeend',`<div class="msg saida">${esc(t)}</div><p class="note" id="tDig">SDR de IA digitando…</p>`);$('tChat').scrollTop=1e9;
+  $('tChat').insertAdjacentHTML('beforeend',`<div class="tcm saida">${esc(t)}</div><p class="note" id="tDig">SDR de IA digitando…</p>`);$('tChat').scrollTop=1e9;
   try{const r=await api('/api/simular',{method:'POST',body:{texto:t,telefone:tTel}});tId=r.lead_id;if(r.erro)$('tErr').textContent='A IA não respondeu: '+r.erro}
   catch(x){$('tErr').textContent=x.message}
   $('tBtn').disabled=false;tLeadView()});

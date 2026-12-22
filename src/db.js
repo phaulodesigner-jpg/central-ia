@@ -152,6 +152,14 @@ async function migrate() {
     t.timestamp('atualizado_em').defaultTo(db.fn.now());
   });
   if (!(await db.schema.hasColumn('demandas', 'pecas'))) await db.schema.alterTable('demandas', t => { t.text('pecas'); });
+  await table('chat', t => {
+    t.increments('id');
+    t.string('autor', 40).notNullable(); // ceo ou id do agente
+    t.text('texto');
+    t.boolean('pendente').defaultTo(false); // agente ainda respondendo
+    t.integer('responde_a');
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
   await table('midias', t => {
     t.increments('id');
     t.integer('demanda_id').notNullable().index();

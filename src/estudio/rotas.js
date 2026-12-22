@@ -1,6 +1,7 @@
 // Rotas do PhauloDesign Studio IA.
 const crypto = require('crypto');
 const { waitUntil } = require('@vercel/functions');
+const chat = require('./chat');
 const { db, evento, webhookToken, getConfig, setConfig } = require('../db');
 const { AGENTES, POR_ID } = require('./agentes');
 const motor = require('./motor');
@@ -130,6 +131,22 @@ module.exports = function rotas(app, { auth, h }) {
     if (!ok) return res.status(409).json({ erro: 'A equipe já está trabalhando nesta demanda.' });
     try { res.json({ ok: true, pecas: await motor.gerarPecas(d) }); }
     finally { await db('demandas').where({ id: d.id }).update({ trabalhando_ate: 0 }); }
+  }));
+
+  // Chat da equipe.
+  app.get('/api/estudio/chat', auth, h(async (req, res) => {
+    await db('chat').where({ pendente: true }).andWhere('criado_em', '<', new Date(Date.now() - 4 * 60000))
+      .update({ pendente: false, texto: 'Não consegui responder a tempo. Marque de novo.' });
+    const desde = Number(req.query.desde) || 0;
+    const q = db('chat').orderBy('id', 'desc').limit(150);
+    if (desde) q.where('id', '>', desde);
+    const pend = (await db('chat').where({ pendente: true }).select('id')).map(r => r.id);
+    res.json({ mensagens: (await q).reverse(), pendentes: pend, agentes: chat.listaMencoes() });
+  }));
+  app.post('/api/estudio/chat', auth, h(async (req, res) => {
+    const r = await chat.enviar(req.body?.texto);
+    if (r.pendentes.length) waitUntil(chat.responder(r.pendentes).catch(e => console.error('chat:', e)));
+    res.json({ ok: true, id: r.id, respondendo: r.pendentes.map(p => p.ag) });
   }));
 
   // Narração do motion (WAV).

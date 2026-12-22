@@ -356,4 +356,4 @@ async function decidirCeo(demanda_id, acao, comentario, usuario) {
   await evento('estudio', `${usuario} pediu ajustes em: ${d.titulo}`);
 }
 
-module.exports = { trabalhar, decidirCeo, gerarPecas, gerarNarracao, ETAPAS_ATIVAS };
+module.exports = { trabalhar, decidirCeo, gerarPecas, gerarNarracao, personaSistema, ETAPAS_ATIVAS };
