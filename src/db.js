@@ -152,6 +152,7 @@ async function migrate() {
     t.timestamp('atualizado_em').defaultTo(db.fn.now());
   });
   if (!(await db.schema.hasColumn('demandas', 'pecas'))) await db.schema.alterTable('demandas', t => { t.text('pecas'); });
+  if (!(await db.schema.hasColumn('demandas', 'ajuste_material'))) await db.schema.alterTable('demandas', t => { t.text('ajuste_material'); t.string('ajuste_por', 40); });
   await table('anexos', t => {
     t.increments('id');
     t.integer('cliente_id').index();

@@ -154,6 +154,23 @@
   }
   const duracaoVinheta = v => tempos(v).total;
 
+  // Legenda da narração, com as palavras acendendo conforme a voz avança.
+  function legenda(ctx, frase, prog, txt, suave, dest, W, H, m) {
+    if (!frase) return;
+    const b = ajustar(ctx, frase, W - m * 2 - 60, 250, 48, 34, 600, 1.3);
+    const alt = b.linhas.length * b.tam * b.entre + 50, y0 = H - 190 - alt;
+    ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.beginPath(); ctx.roundRect(m, y0, W - m * 2, alt, 26); ctx.fill();
+    ctx.font = `600 ${b.tam}px ${FONTE}`; ctx.textAlign = 'left';
+    const total = b.linhas.reduce((n, l) => n + l.length, 0), acesas = Math.ceil(Math.max(0, Math.min(1, prog)) * total);
+    let n = 0, y = y0 + 25 + b.tam;
+    for (const linha of b.linhas) {
+      let x = m + 30;
+      for (const p of linha) { ctx.fillStyle = n++ < acesas ? '#ffffff' : 'rgba(255,255,255,0.45)'; ctx.fillText(p, x, y); x += ctx.measureText(p + ' ').width; }
+      y += b.tam * b.entre;
+    }
+    ctx.restore();
+  }
+
   function quadroVinheta(ctx, v, t, P, cliente) {
     const W = 1080, H = 1920, m = 100;
     const fundo = P.fundo, dest = P.destaque;
@@ -183,12 +200,13 @@
       let n = 0;
       y = escrever(ctx, bloco, m, y, txt, destTxt, '', 'left', 0, { porPalavra: () => { const e = ease((lt - 0.06 * n++) / 0.5); return { dy: (1 - e) * 90, a: e }; } });
       ctx.fillStyle = dest; ctx.fillRect(m, y - bloco.tam * 0.5, 120 * ease((lt - 0.3) / 0.4), 10);
-      if (c.subtexto) {
+      if (c.subtexto && !c.narracao) {
         const b2 = ajustar(ctx, c.subtexto, W - m * 2, 260, 50, 34, 400, 1.35);
         ctx.font = `400 ${b2.tam}px ${FONTE}`; ctx.globalAlpha = (1 - saida) * ease((lt - 0.45) / 0.5);
         escrever(ctx, b2, m, y + 50, suave, suave, '');
       }
       ctx.restore();
+      legenda(ctx, c.narracao, (lt + 0.2) / (DUR * 0.92), txt, suave, dest, W, H, m);
       // cortina de transição
       const cort = ease((lt - (DUR - 0.3)) / 0.3);
       if (cort > 0 && cort < 1) { ctx.fillStyle = dest; ctx.fillRect(0, H * (1 - cort), W, H * 0.06); }
@@ -201,6 +219,7 @@
       ctx.restore();
       ctx.textAlign = 'left';
       if (v.cta) pilula(ctx, v.cta, W / 2, H * 0.5, dest, sobreDest, 44, 'center', easeBack((lt - 0.35) / 0.5));
+      legenda(ctx, v.narracao_final, (lt + 0.2) / Math.max(1, T.final * 0.85), txt, suave, dest, W, H, m);
     }
   }
 

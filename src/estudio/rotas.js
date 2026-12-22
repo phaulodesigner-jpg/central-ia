@@ -218,7 +218,7 @@ module.exports = function rotas(app, { auth, h }) {
   }));
   app.post('/api/estudio/chat', auth, h(async (req, res) => {
     const r = await chat.enviar(req.body?.texto);
-    if (r.pendentes.length) waitUntil(chat.responder(r.pendentes).catch(e => console.error('chat:', e)));
+    if (r.pendentes.length) waitUntil(chat.responder(r.pendentes, () => acionar(req)).catch(e => console.error('chat:', e)));
     res.json({ ok: true, id: r.id, respondendo: r.pendentes.map(p => p.ag) });
   }));
 

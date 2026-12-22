@@ -247,7 +247,7 @@ const SCHEMA_PECAS = {
       properties: {
         cenas: { type: 'array', items: { type: 'object', additionalProperties: false,
           required: ['texto', 'subtexto', 'narracao'],
-          properties: { texto: { type: 'string', description: 'texto na tela, até 40 caracteres' }, subtexto: { type: 'string', description: 'até 70 caracteres; pode ser vazio' }, narracao: { type: 'string', description: 'o que a voz fala nesta cena: 1 ou 2 frases curtas e naturais, em português do Brasil' } } } },
+          properties: { texto: { type: 'string', description: 'texto grande na tela, até 40 caracteres: palavras retiradas LITERALMENTE da narração desta cena, sem inventar outra frase' }, subtexto: { type: 'string', description: 'deixe vazio: a narração aparece como legenda automaticamente' }, narracao: { type: 'string', description: 'o que a voz fala nesta cena: 1 ou 2 frases curtas e naturais, em português do Brasil' } } } },
         cta: { type: 'string', description: 'texto final na tela, até 30 caracteres' },
         narracao_final: { type: 'string', description: 'frase final da voz com a chamada para ação' },
       } },
@@ -257,12 +257,23 @@ const SCHEMA_PECAS = {
 const corte = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
 const hexOk = (c, pad) => (/^#[0-9a-f]{6}$/i.test(String(c || '').trim()) ? String(c).trim() : pad);
 
+// O texto grande da cena precisa vir da própria narração; se a IA inventou outra frase, usa o início da fala.
+function textoDaNarracao(texto, narracao) {
+  const n = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 2);
+  const fala = new Set(n(narracao)), ws = n(texto);
+  if (!narracao || (ws.length && ws.filter(w => fala.has(w)).length / ws.length >= 0.6)) return corte(texto, 44);
+  const palavras = String(narracao).replace(/[.!?…]+$/, '').split(/\s+/);
+  let out = '';
+  for (const w of palavras) { if ((out + ' ' + w).trim().length > 40) break; out = (out + ' ' + w).trim(); }
+  return out;
+}
+
 async function gerarPecas(d) {
   const ts = await db('tarefas').where({ demanda_id: d.id });
   const ag = POR_ID.diretor_arte;
   const p = await chamar({
     system: personaSistema(ag) + '\nAgora você finaliza as peças: transforma o trabalho aprovado em artes prontas que serão desenhadas automaticamente em modelos tipográficos (sem fotos). Use as cores da marca do cliente; garanta contraste alto entre texto e fundo.',
-    user: `${await contexto(d)}\n\nCONCEITO APROVADO:\n${corte(d.conceito, 4000)}\n\nENTREGAS APROVADAS:\n${ts.map(t => `=== ${POR_ID[t.agente].nome}\n${corte(t.saida, 3500)}`).join('\n\n')}\n\nMonte as peças finais exatamente com os textos aprovados (posts, carrosséis, stories pedidos no briefing). Monte também o motion narrado: use o roteiro aprovado, se houver; senão, crie um a partir do conceito e das copies.`,
+    user: `${await contexto(d)}\n\nCONCEITO APROVADO:\n${corte(d.conceito, 4000)}\n\nENTREGAS APROVADAS:\n${ts.map(t => `=== ${POR_ID[t.agente].nome}\n${corte(t.saida, 3500)}`).join('\n\n')}\n\nMonte as peças finais exatamente com os textos aprovados (posts, carrosséis, stories pedidos no briefing). Monte também o motion narrado: use o roteiro aprovado, se houver; senão, crie um a partir do conceito e das copies. Regra do motion: o texto na tela de cada cena deve ser um trecho literal do que a voz fala nessa cena; a narração inteira aparece como legenda.${d.ajuste_material ? `\n\nPEDIDO DE AJUSTE DO CEO NO MATERIAL FINAL (prioridade máxima, corrija exatamente isto):\n${d.ajuste_material}` : ''}`,
     schema: SCHEMA_PECAS, effort: 'medium', max_tokens: 6000,
   });
   const pal = p.paleta || {};
@@ -273,7 +284,7 @@ async function gerarPecas(d) {
       nome: corte(a.nome, 60), formato: ['feed', 'story', 'quadrado'].includes(a.formato) ? a.formato : 'feed', cta: corte(a.cta, 30),
       slides: (a.slides || []).slice(0, 8).map(s => ({ chamada: corte(s.chamada, 70), texto: corte(s.texto, 180), destaque: corte(s.destaque, 40) })).filter(s => s.chamada),
     })).filter(a => a.slides.length),
-    vinheta: { cenas: (p.vinheta?.cenas || []).slice(0, 6).map(c => ({ texto: corte(c.texto, 44), subtexto: corte(c.subtexto, 80), narracao: corte(c.narracao, 260) })).filter(c => c.texto), cta: corte(p.vinheta?.cta, 30), narracao_final: corte(p.vinheta?.narracao_final, 200) },
+    vinheta: { cenas: (p.vinheta?.cenas || []).slice(0, 6).map(c => ({ texto: textoDaNarracao(c.texto, c.narracao), subtexto: '', narracao: corte(c.narracao, 260) })).filter(c => c.texto), cta: corte(p.vinheta?.cta, 30), narracao_final: corte(p.vinheta?.narracao_final, 200) },
   };
   await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(limpo) });
   const nArtes = limpo.artes.reduce((n, a) => n + a.slides.length, 0);
@@ -306,6 +317,10 @@ async function producao(d) {
   await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(pec) });
   await atualizar(d.id, { etapa: 'entregue' });
   await registrar(d.id, 'gerente_projetos', 'Material final pronto na aba Projetos');
+  if (d.ajuste_material) {
+    await db('demandas').where({ id: d.id }).update({ ajuste_material: null });
+    await db('chat').insert({ autor: d.ajuste_por || 'diretor_arte', texto: `Pronto: refiz o material da #${d.id} com o seu ajuste ("${corte(d.ajuste_material, 160)}"). Já está na demanda e na aba Projetos. Pressione F5 se a página estiver aberta.` });
+  }
   await evento('estudio', `Material pronto para baixar: ${d.titulo}`);
 }
 
