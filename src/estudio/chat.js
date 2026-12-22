@@ -7,12 +7,17 @@ const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 const apelido = ag => norm(ag.nome).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const APELIDOS = Object.fromEntries(AGENTES.map(a => [apelido(a), a.id]));
 // Atalhos comuns além do nome completo.
-Object.assign(APELIDOS, { equipe: 'diretor_geral', todos: 'diretor_geral', diretor: 'diretor_geral', gerente: 'gerente_projetos', copy: 'copywriter', designer: 'designer', motion: 'motion', trafego: 'gestor_trafego', sdr: 'sdr_comercial', seo: 'seo', auditor: 'auditor' });
+Object.assign(APELIDOS, { diretor: 'diretor_geral', gerente: 'gerente_projetos', copy: 'copywriter', designer: 'designer', motion: 'motion', trafego: 'gestor_trafego', sdr: 'sdr_comercial', seo: 'seo', auditor: 'auditor' });
 for (const a of AGENTES) APELIDOS[a.id.replace(/_/g, '-')] ||= a.id;
 
 const MAX_MENCOES = 3;
 
+// @all, @todos, @time e @equipe chamam a liderança; sem @, o Gerente de Projetos responde.
+const GRUPO = /@(all|todos|time|equipe|geral|galera|pessoal)\b/i;
+const LIDERANCA = ['diretor_geral', 'gerente_projetos', 'diretor_criativo'];
+
 function mencoes(texto) {
+  if (GRUPO.test(norm(texto))) return LIDERANCA;
   const ids = [];
   for (const m of norm(texto).matchAll(/@([a-z0-9][a-z0-9-]*)/g)) {
     const id = APELIDOS[m[1]] || APELIDOS[m[1].replace(/-+$/, '')];
@@ -26,7 +31,8 @@ async function enviar(texto, autor = 'ceo') {
   if (!t) throw Object.assign(new Error('Escreva uma mensagem.'), { status: 400 });
   const [ins] = await db('chat').insert({ autor, texto: t }).returning('id');
   const id = typeof ins === 'object' ? ins.id : ins;
-  const quem = autor === 'ceo' ? mencoes(t) : [];
+  let quem = autor === 'ceo' ? mencoes(t) : [];
+  if (autor === 'ceo' && !quem.length) quem = ['gerente_projetos'];
   const pendentes = [];
   for (const ag of quem) {
     const [p] = await db('chat').insert({ autor: ag, texto: '', pendente: true, responde_a: id }).returning('id');
@@ -71,6 +77,6 @@ async function responder(pendentes) {
   }
 }
 
-const listaMencoes = () => AGENTES.map(a => ({ id: a.id, nome: a.nome, depto: a.depto, apelido: apelido(a) }));
+const listaMencoes = () => [{ id: 'todos', nome: 'Todos', depto: 'Diretor Geral, Gerente de Projetos e Diretor Criativo', apelido: 'todos' }, ...AGENTES.map(a => ({ id: a.id, nome: a.nome, depto: a.depto, apelido: apelido(a) }))];
 
 module.exports = { enviar, responder, mencoes, listaMencoes };

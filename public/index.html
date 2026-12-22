@@ -205,7 +205,7 @@ textarea.sm{min-height:110px}
   <!-- CHAT DA EQUIPE -->
   <section id="chat" class="view" hidden>
     <div class="card chat">
-      <div class="chat-topo"><h3 style="margin:0">Chat da equipe</h3><span class="note">Marque quem deve responder com @, por exemplo @copywriter. Cite uma demanda com #número.</span></div>
+      <div class="chat-topo"><h3 style="margin:0">Chat da equipe</h3><span class="note">Marque um agente com @, ou @todos para a liderança. Sem @, o Gerente de Projetos responde. Cite uma demanda com #número.</span></div>
       <div class="chat-msgs" id="chMsgs"><p class="note">Carregando…</p></div>
       <div class="chat-pe">
         <div class="chat-sug" id="chSug" hidden></div>
@@ -506,7 +506,7 @@ function chatEscolher(ap){
 async function chatEnviar(){
   const ta=$('chTxt'),t=ta.value.trim();if(!t)return;
   $('chEnviar').disabled=true;
-  try{const r=await api('/api/estudio/chat',{method:'POST',body:{texto:t}});ta.value='';if(!r.respondendo.length)toast('Mensagem enviada. Marque um agente com @ para ele responder.');chatCarregar.sig='';await chatCarregar(true)}catch(x){toast(x.message)}
+  try{const r=await api('/api/estudio/chat',{method:'POST',body:{texto:t}});ta.value='';chatCarregar.sig='';await chatCarregar(true)}catch(x){toast(x.message)}
   $('chEnviar').disabled=false;ta.focus();
 }
 $('chTxt').addEventListener('input',()=>{chSugI=0;chatSugestoes()});
