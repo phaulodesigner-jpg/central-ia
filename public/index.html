@@ -149,6 +149,11 @@ textarea.sm{min-height:110px}
 .rf-dt{font-size:11px;margin-top:4px}.rf-dt summary{cursor:pointer;color:#1ec87a}.rf-dt div{max-height:180px;overflow:auto;margin-top:4px;color:var(--tx,#dbe7f0)}
 .rf-mais{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:128px;border:1.5px dashed #1ec87a;border-radius:12px;background:rgba(30,200,122,.06);color:#1ec87a;cursor:pointer;font:inherit}
 .rf-mais span{font-size:34px;line-height:1;font-weight:300}.rf-mais small{font-size:12px}.rf-mais:hover{background:rgba(30,200,122,.14)}
+.btn.danger{background:transparent;border:1px solid rgba(255,123,107,.55);color:#ff8b7b}.btn.danger:hover{background:rgba(255,123,107,.12)}.btn.sm{padding:6px 12px;font-size:13px;min-height:0}
+.cf-fundo{position:fixed;inset:0;background:rgba(2,8,14,.7);display:grid;place-items:center;z-index:50;padding:16px}
+.cf{background:#0d1e2e;border:1px solid var(--ln,#1e3a52);border-radius:16px;padding:22px;max-width:440px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.5)}.cf h3{margin:0 0 8px}.cf p{margin:0 0 18px;color:var(--mu,#8aa0b4);line-height:1.5}.cf-bt{display:flex;gap:8px;justify-content:flex-end}
+.tc-x{background:none;border:0;color:var(--mu,#8aa0b4);cursor:pointer;font-size:15px;line-height:1;padding:0 2px;opacity:0;transition:opacity .15s}.tcb:hover .tc-x,.tc-x:focus{opacity:1}.tc-x:hover{color:#ff8b7b}
+@media (hover:none){.tc-x{opacity:.6}}
 </style>
 </head>
 <body>
@@ -205,7 +210,7 @@ textarea.sm{min-height:110px}
   <!-- CHAT DA EQUIPE -->
   <section id="chat" class="view" hidden>
     <div class="card chat">
-      <div class="chat-topo"><h3 style="margin:0">Chat da equipe</h3><span class="note">Marque um agente com @, ou @todos para a liderança. Sem @, o Gerente de Projetos responde. Cite uma demanda com #número.</span></div>
+      <div class="chat-topo"><h3 style="margin:0">Chat da equipe</h3><button type="button" class="btn danger sm" id="chLimpar" style="margin-left:auto;order:2">Limpar conversa</button><span class="note">Marque um agente com @, ou @todos para a liderança. Sem @, o Gerente de Projetos responde. Cite uma demanda com #número.</span></div>
       <div class="chat-msgs" id="chMsgs"><p class="note">Carregando…</p></div>
       <div class="chat-pe">
         <div class="chat-sug" id="chSug" hidden></div>
@@ -238,7 +243,7 @@ textarea.sm{min-height:110px}
         <label for="clMarca">Marca e diretrizes</label><textarea id="clMarca" placeholder="Posicionamento, público, tom de voz, cores e fontes, diferenciais, concorrentes, palavras a usar e evitar, links."></textarea>
         <div class="rf" id="clRefs"></div>
         <p class="err" id="clErr"></p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn go">Salvar cliente</button><button type="button" class="btn" id="clNovo">Limpar</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn go">Salvar cliente</button><button type="button" class="btn" id="clNovo">Limpar</button><button type="button" class="btn danger" id="clApagar" hidden>Apagar cliente</button></div>
       </form>
     </div>
   </section>
@@ -315,6 +320,14 @@ const hora=d=>{const x=new Date(d.includes?.('T')||d.includes?.('Z')?d:d+'Z');re
 const quando=iso=>new Date(iso).toLocaleString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),3000)}
 window.api=(...a)=>api(...a);
+// Confirmação dentro da página (sem janela do navegador).
+function confirmar(titulo,texto,botao='Apagar'){return new Promise(ok=>{const m=document.createElement('div');m.className='cf-fundo';
+  m.innerHTML=`<div class="cf" role="dialog" aria-modal="true"><h3>${esc(titulo)}</h3><p>${esc(texto)}</p><div class="cf-bt"><button type="button" class="btn" data-n>Cancelar</button><button type="button" class="btn danger" data-s>${esc(botao)}</button></div></div>`;
+  const fim=v=>{m.remove();document.removeEventListener('keydown',tecla);ok(v)};const tecla=e=>{if(e.key==='Escape')fim(false)};
+  m.querySelector('[data-n]').onclick=()=>fim(false);m.querySelector('[data-s]').onclick=()=>fim(true);m.onclick=e=>{if(e.target===m)fim(false)};
+  document.addEventListener('keydown',tecla);document.body.append(m);m.querySelector('[data-n]').focus()})}
+async function apagarDemanda(id,titulo,depois){if(!await confirmar('Apagar este projeto?',`"${titulo}" será apagado com todas as entregas, artes, narração e referências. Não é possível desfazer.`))return;
+  try{await api('/api/estudio/demandas/'+id,{method:'DELETE'});toast('Projeto apagado');depois&&depois()}catch(x){toast(x.message)}}
 async function api(u,o={}){
   const r=await fetch(u,{...o,headers:{'Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});
   if(r.status===401&&u!=='/api/login'&&u!=='/api/primeiro-acesso'){showLogin();throw new Error('login')}
@@ -427,7 +440,7 @@ async function demanda(id){
   const D=d.demanda,i=ORDEM.indexOf(D.etapa==='conceito'?'conceito':D.etapa),A=D.auditoria;
   const bloco=(k,t,c)=>c?`<details class="tk" data-k="${k}" ${abertos.has(k)?'open':''}><summary>${t}</summary><div class="md">${md(c)}</div></details>`:'';
   const tag=s=>({pendente:['Na fila','mu'],feito:['Em revisão','warn'],ajuste:['Em ajuste','bad'],aprovado:['Aprovada','']})[s]||[s,'mu'];
-  $('dmBody').innerHTML=`<p style="margin:0 0 12px"><a href="#estudio" style="color:var(--ac)">← Voltar ao quadro</a></p>
+  $('dmBody').innerHTML=`<p style="margin:0 0 12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><a href="#estudio" style="color:var(--ac)">← Voltar ao quadro</a><button type="button" class="btn danger sm" id="dmApagar">Apagar demanda</button></p>
   <div class="card" style="margin-bottom:16px"><h3>${esc(D.titulo)} <span class="tag ${D.etapa==='erro'?'bad':D.etapa==='aprovacao'?'warn':''}">${esc(NOME_ETAPA[D.etapa]||'Parada por erro')}</span></h3>
    <p class="note" style="margin:0">${esc(d.cliente?.nome||'Sem cliente')}${D.prazo?' · prazo '+esc(D.prazo):''} · criada em ${hora(D.criado_em)}</p>
    <ol class="passos">${ORDEM.filter(x=>x!=='conceito').map((x,j)=>{const jj=ORDEM.indexOf(x);return `<li class="${D.etapa==='erro'?'':jj<i?'feito':(jj===i||(x==='execucao'&&D.etapa==='conceito'))?'agora':''}">${NOME_ETAPA[x]}</li>`}).join('')}</ol>
@@ -461,6 +474,7 @@ async function demanda(id){
   if($('dmZip'))$('dmZip').onclick=async()=>{const b=$('dmZip');b.disabled=true;b.textContent='Preparando o pacote…';try{await PECAS.pacote(d,{audioUrl,nomeAg})}finally{b.disabled=false;b.textContent='Baixar artes, narração e textos (ZIP)'}};
   const gerarVoz=async()=>{try{await api(`/api/estudio/demandas/${id}/narracao`,{method:'POST'});toast('Narração pronta')}catch(x){toast(x.message)}};
   if($('dmVoz'))$('dmVoz').onclick=async()=>{$('dmVoz').disabled=true;$('dmVoz').textContent='Gravando a narração…';await gerarVoz();dmUlt='';demanda(id)};
+  if($('dmApagar'))$('dmApagar').onclick=()=>apagarDemanda(D.id,D.titulo,()=>{location.hash='estudio'});
   if($('dmRefs'))Refs($('dmRefs'),{titulo:'Referências desta demanda'}).definir({demanda_id:D.id});
   if($('dmRefazer'))$('dmRefazer').onclick=async()=>{const b=$('dmRefazer');b.disabled=true;b.textContent='O Diretor de Arte está finalizando as peças…';try{await api(`/api/estudio/demandas/${id}/pecas`,{method:'POST'});b.textContent='Gravando a narração…';await gerarVoz();toast('Material pronto');dmUlt='';demanda(id)}catch(x){toast(x.message);b.disabled=false;b.textContent='Tentar de novo'}};
   if($('dmOk'))$('dmOk').onclick=()=>dec('aprovar');
@@ -482,11 +496,14 @@ async function chatCarregar(rolar){
   if(sig===chatCarregar.sig)return;chatCarregar.sig=sig;
   const box=$('chMsgs'),noFim=box.scrollHeight-box.scrollTop-box.clientHeight<80;
   box.innerHTML=d.mensagens.length?d.mensagens.map(m=>{const eu=m.autor==='ceo';const ag=chAg.find(a=>a.id===m.autor);const nome=eu?'Você (CEO)':ag?.nome||m.autor;
-    return `<div class="tcm ${eu?'eu':''}"><span class="av" style="background:${eu?'var(--ac)':corAg(m.autor)}">${eu?'CEO':iniciais(nome)}</span><div class="tcb"><header><b>${esc(nome)}</b>${ag?`<small>${esc(ag.depto)}</small>`:''}<time>${hora(m.criado_em)}</time></header>
+    return `<div class="tcm ${eu?'eu':''}"><span class="av" style="background:${eu?'var(--ac)':corAg(m.autor)}">${eu?'CEO':iniciais(nome)}</span><div class="tcb"><header><b>${esc(nome)}</b>${ag?`<small>${esc(ag.depto)}</small>`:''}<time>${hora(m.criado_em)}</time><button type="button" class="tc-x" data-chdel="${m.id}" title="Apagar mensagem" aria-label="Apagar mensagem">×</button></header>
     ${m.pendente?'<p class="tcd"><i></i><i></i><i></i> digitando…</p>':`<div class="md">${chatTexto(m.texto)}</div>`}</div></div>`}).join('')
     :'<p class="note" style="padding:20px">Nenhuma mensagem ainda. Experimente: <b>@diretor-geral qual o status das demandas?</b></p>';
   if(rolar||noFim)box.scrollTop=box.scrollHeight;
+  box.querySelectorAll('[data-chdel]').forEach(b=>b.onclick=async()=>{try{await api('/api/estudio/chat/'+b.dataset.chdel,{method:'DELETE'});chatCarregar.sig='';chatCarregar()}catch(x){toast(x.message)}});
 }
+$('chLimpar').onclick=async()=>{if(!await confirmar('Limpar a conversa?','Todas as mensagens do chat da equipe serão apagadas. Não é possível desfazer.','Limpar'))return;
+  try{await api('/api/estudio/chat',{method:'DELETE'});chatCarregar.sig='';chatCarregar(true)}catch(x){toast(x.message)}};
 function chatSugestoes(){
   const ta=$('chTxt'),pos=ta.selectionStart,antes=ta.value.slice(0,pos),m=/@([a-z0-9-]*)$/i.exec(antes);
   const sug=$('chSug');
@@ -525,8 +542,9 @@ async function projetos(){
   $('pjLista').innerHTML=d.projetos.length?d.projetos.map(p=>`<div class="card pj"><div><h3 style="margin:0 0 4px">${esc(p.titulo)}</h3>
     <p class="note" style="margin:0">${esc(p.cliente||'Sem cliente')} · ${hora(p.atualizado_em)}</p>
     <p style="margin:8px 0 0;font-size:14px">${p.etapa==='producao'?'<span class="vivo">produzindo o material</span>':`${p.artes} arte${p.artes===1?'':'s'}${p.motion?' · motion'+(p.narracao?.ok?' narrado':''):''}`}</p></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn go" href="#demanda-${p.id}">${p.etapa==='producao'?'Acompanhar':'Abrir e baixar'}</a></div></div>`).join('')
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn go" href="#demanda-${p.id}">${p.etapa==='producao'?'Acompanhar':'Abrir e baixar'}</a><button type="button" class="btn danger" data-pjdel="${p.id}" data-t="${esc(p.titulo)}">Apagar</button></div></div>`).join('')
     :'<p class="note">Nenhum projeto aprovado ainda. Quando você aprovar uma entrega no Estúdio, o material final aparece aqui.</p>';
+  document.querySelectorAll('[data-pjdel]').forEach(b=>b.onclick=()=>apagarDemanda(b.dataset.pjdel,b.dataset.t,projetos));
 }
 
 async function equipe(){
@@ -538,11 +556,14 @@ async function equipe(){
 async function clientes(){
   let d;try{d=await api('/api/estudio')}catch{return}E=d;
   $('clLista').innerHTML=d.clientes.length?d.clientes.map(c=>`<button class="row" data-cl="${c.id}"><div>${esc(c.nome)}<small>${esc(c.segmento||'')}</small></div><span class="tag mu">Editar</span></button>`).join(''):'<p class="note">Cadastre o primeiro cliente. A equipe usa a marca e as diretrizes dele em todas as demandas.</p>';
-  document.querySelectorAll('[data-cl]').forEach(b=>b.onclick=()=>{const c=d.clientes.find(x=>x.id===Number(b.dataset.cl));$('clId').value=c.id;$('clNome').value=c.nome;$('clSeg').value=c.segmento||'';$('clMarca').value=c.marca||'';$('clTit').textContent='Editar cliente';clRefs.definir({cliente_id:c.id})});
+  document.querySelectorAll('[data-cl]').forEach(b=>b.onclick=()=>{const c=d.clientes.find(x=>x.id===Number(b.dataset.cl));$('clId').value=c.id;$('clNome').value=c.nome;$('clSeg').value=c.segmento||'';$('clMarca').value=c.marca||'';$('clTit').textContent='Editar cliente';$('clApagar').hidden=false;clRefs.definir({cliente_id:c.id})});
 }
 const clRefs=Refs($('clRefs'),{titulo:'Referências do cliente'});
 const dRefs=Refs($('dRefs'),{titulo:'Referências desta demanda'});
-$('clNovo').onclick=()=>{$('clId').value=$('clNome').value=$('clSeg').value=$('clMarca').value='';$('clTit').textContent='Novo cliente';clRefs.limpar()};
+$('clNovo').onclick=()=>{$('clId').value=$('clNome').value=$('clSeg').value=$('clMarca').value='';$('clTit').textContent='Novo cliente';$('clApagar').hidden=true;clRefs.limpar()};
+$('clApagar').onclick=async()=>{const id=$('clId').value;if(!id)return;
+  if(!await confirmar('Apagar este cliente?',`"${$('clNome').value}" e as referências dele serão apagados. As demandas e projetos dele continuam, sem cliente. Não é possível desfazer.`))return;
+  try{await api('/api/estudio/clientes/'+id,{method:'DELETE'});toast('Cliente apagado');$('clNovo').click();clientes()}catch(x){toast(x.message)}};
 $('fCli').addEventListener('submit',async e=>{e.preventDefault();$('clErr').textContent='';
   try{const r=await api('/api/estudio/clientes',{method:'POST',body:{id:$('clId').value||null,nome:$('clNome').value,segmento:$('clSeg').value,marca:$('clMarca').value}});
     $('clId').value=r.id;

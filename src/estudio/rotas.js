@@ -136,6 +136,38 @@ module.exports = function rotas(app, { auth, h }) {
     finally { await db('demandas').where({ id: d.id }).update({ trabalhando_ate: 0 }); }
   }));
 
+  // Apagar: demanda (com tudo o que a equipe produziu), cliente e mensagens do chat.
+  app.delete('/api/estudio/demandas/:id', auth, h(async (req, res) => {
+    const id = Number(req.params.id);
+    const d = await db('demandas').where({ id }).first();
+    if (!d) return res.sendStatus(404);
+    for (const a of await db('anexos').where({ demanda_id: id }).select('id')) await anexos.remover(a.id);
+    await db('tarefas').where({ demanda_id: id }).del();
+    await db('registros').where({ demanda_id: id }).del();
+    await db('midias').where({ demanda_id: id }).del();
+    await db('aprovacoes').where({ area: 'estudio', status: 'pendente' }).andWhere('payload', 'like', `%"demanda_id":${id}}%`).del();
+    await db('demandas').where({ id }).del();
+    await evento('estudio', `Demanda apagada: ${d.titulo}`);
+    res.json({ ok: true });
+  }));
+  app.delete('/api/estudio/clientes/:id', auth, h(async (req, res) => {
+    const id = Number(req.params.id);
+    const c = await db('clientes').where({ id }).first();
+    if (!c) return res.sendStatus(404);
+    for (const a of await db('anexos').where({ cliente_id: id }).select('id')) await anexos.remover(a.id);
+    await db('demandas').where({ cliente_id: id }).update({ cliente_id: null }); // as demandas continuam, sem cliente
+    await db('clientes').where({ id }).del();
+    res.json({ ok: true });
+  }));
+  app.delete('/api/estudio/chat/:id', auth, h(async (req, res) => {
+    await db('chat').where({ id: Number(req.params.id) }).del();
+    res.json({ ok: true });
+  }));
+  app.delete('/api/estudio/chat', auth, h(async (_req, res) => {
+    await db('chat').del();
+    res.json({ ok: true });
+  }));
+
   // Referências (imagem, PDF e vídeo).
   app.get('/api/estudio/anexos', auth, h(async (req, res) => {
     const f = req.query.cliente_id ? { cliente_id: Number(req.query.cliente_id) } : req.query.demanda_id ? { demanda_id: Number(req.query.demanda_id) } : null;
