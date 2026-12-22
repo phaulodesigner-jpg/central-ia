@@ -77,4 +77,40 @@ async function chamar({ system, user, effort = 'medium', schema = null, max_toke
   try { return JSON.parse(txt); } catch { return JSON.parse(txt.replace(/^```(?:json)?\s*|\s*```$/g, '')); }
 }
 
-module.exports = { chamar, configurado, provedor, nomeProvedor, limparSchema };
+// Analisa um arquivo (imagem, PDF ou vídeo) e devolve uma descrição em texto.
+async function analisarArquivo({ mime, base64, prompt }) {
+  const p = provedor();
+  if (!p) throw new Error('IA não configurada');
+  if (p === 'claude') {
+    const bloco = mime === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: mime, data: base64 } }
+      : /^image\/(png|jpeg|webp|gif)$/.test(mime) ? { type: 'image', source: { type: 'base64', media_type: mime, data: base64 } } : null;
+    if (!bloco) throw new Error('este tipo de arquivo só é analisado com o Gemini');
+    client ||= new Anthropic();
+    const r = await client.beta.messages.create({
+      model: process.env.ANTHROPIC_MODEL || 'claude-opus-5-5', max_tokens: 4000,
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'low' },
+      messages: [{ role: 'user', content: [bloco, { type: 'text', text: prompt }] }],
+    });
+    if (r.stop_reason === 'refusal') throw new Error('a IA recusou este arquivo');
+    return r.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+  }
+  let ultimoErro;
+  for (const modelo of MODELOS_GEMINI()) {
+    for (let tentativa = 0; ; tentativa++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: base64 } }, { text: prompt }] }], generationConfig: { maxOutputTokens: 4096 } }),
+      });
+      if ((r.status === 429 || r.status >= 500) && tentativa < 3) { await espera(Math.min(60000, 8000 * 2 ** tentativa)); continue; }
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 404) { ultimoErro = new Error(`Gemini: modelo ${modelo} indisponível`); break; }
+      if (!r.ok) throw new Error(r.status === 429 ? 'limite diário gratuito do Gemini atingido' : `Gemini: ${j.error?.message || r.status}`);
+      const txt = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('').trim();
+      if (!txt) throw new Error('a IA não conseguiu ler este arquivo');
+      return txt;
+    }
+  }
+  throw ultimoErro || new Error('Gemini indisponível');
+}
+
+module.exports = { chamar, analisarArquivo, configurado, provedor, nomeProvedor, limparSchema };

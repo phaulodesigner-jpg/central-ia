@@ -4,6 +4,7 @@ const { db, evento } = require('../db');
 const { POR_ID, EXECUCAO, ESTRATEGIA, REVISOR_DO_SETOR } = require('./agentes');
 const { chamar } = require('./ia');
 const voz = require('../voz');
+const anexos = require('./anexos');
 
 const ETAPAS_ATIVAS = ['planejamento', 'estrategia', 'conceito', 'execucao', 'revisao', 'auditoria', 'producao'];
 const MAX_VERSOES = 3;      // execução original + até 2 ajustes por tarefa
@@ -48,6 +49,7 @@ ${d.briefing}`;
   if (plano) s += `\n\nOBJETIVO DEFINIDO PELO DIRETOR GERAL: ${plano.objetivo}`;
   if (d.estrategia && extra.estrategia !== false) s += `\n\nESTRATÉGIA E PESQUISA:\n${d.estrategia}`;
   if (d.conceito && extra.conceito !== false) s += `\n\nCONCEITO CRIATIVO APROVADO:\n${d.conceito}`;
+  s += await anexos.contexto(d);
   if (d.feedback_ceo) s += `\n\nPEDIDO DE AJUSTE DO CEO (prioridade máxima):\n${d.feedback_ceo}`;
   return s;
 }
@@ -71,6 +73,7 @@ const SCHEMA_PLANO = {
 };
 
 async function planejamento(d) {
+  if (await anexos.pendentes(d)) { d._adiar = true; return; } // espera as referências serem analisadas
   const ag = POR_ID.diretor_geral;
   const equipe = EXECUCAO.map(id => `- ${id}: ${POR_ID[id].nome} — ${POR_ID[id].missao}`).join('\n');
   const p = await chamar({
@@ -322,7 +325,7 @@ async function trabalhar(limiteMs = 120000) {
     if (!travou) continue;
     try {
       await ETAPA_FN[d.etapa](d);
-      feitas++;
+      if (!d._adiar) feitas++;
     } catch (e) {
       console.error('estúdio:', d.id, d.etapa, e);
       const falhas = (await db('registros').where({ demanda_id: d.id }).andWhere('texto', 'like', 'Falha%').count('* as n').first());
@@ -330,7 +333,7 @@ async function trabalhar(limiteMs = 120000) {
       await registrar(d.id, 'gerente_projetos', `Falha na etapa ${d.etapa}: ${e.message}`);
       if (n >= 2) { await atualizar(d.id, { etapa: 'erro', erro: `${d.etapa}: ${e.message}` }); await evento('estudio', `Demanda parada por erro: ${d.titulo}`); }
     } finally {
-      await db('demandas').where({ id: d.id }).update({ trabalhando_ate: 0 });
+      await db('demandas').where({ id: d.id }).update({ trabalhando_ate: d._adiar ? Date.now() + 15000 : 0 });
     }
   }
   const resta = await db('demandas').whereIn('etapa', ETAPAS_ATIVAS).count('* as n').first();

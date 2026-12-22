@@ -137,6 +137,18 @@ textarea.sm{min-height:110px}
 .chat-sug{position:absolute;left:16px;bottom:100%;margin-bottom:6px;width:min(420px,calc(100% - 32px));max-height:320px;overflow-y:auto;background:#0d1e2e;border:1px solid var(--ln,#1e3a52);border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.45);padding:6px;z-index:5}
 .chat-sug button{display:flex;gap:10px;align-items:center;width:100%;background:none;border:0;color:inherit;text-align:left;padding:8px;border-radius:8px;cursor:pointer;font:inherit}
 .chat-sug button.on,.chat-sug button:hover{background:rgba(30,200,122,.12)}.chat-sug small{display:block;color:var(--mu,#8aa0b4);font-size:12px}
+.rf{margin:14px 0 4px}.rf-topo{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}.rf-tit{font-size:14px;color:var(--mu,#8aa0b4)}
+.rf-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.rf-item{position:relative;background:var(--p2,#132a3e);border:1px solid var(--ln,#1e3a52);border-radius:12px;padding:6px;min-width:0}
+.rf-th{display:grid;place-items:center;height:84px;border-radius:8px;overflow:hidden;background:#0b1a27;text-decoration:none;color:inherit}
+.rf-th img{width:100%;height:100%;object-fit:cover}.rf-ic{font-size:20px;color:#1ec87a;letter-spacing:.04em}
+.rf-x{position:absolute;top:2px;right:2px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(5,12,18,.8);color:#fff;font-size:16px;line-height:1;cursor:pointer}
+.rf-x:hover{background:#c0392b}
+.rf-nm{font-size:12px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rf-st{font-size:11px;color:var(--mu,#8aa0b4)}
+.rf-ok{color:#1ec87a}.rf-an{color:#f5b942}.rf-er{color:#ff7b6b;font-style:normal}.rf-lk{background:none;border:0;color:#1ec87a;padding:0;cursor:pointer;font-size:11px;text-decoration:underline}
+.rf-dt{font-size:11px;margin-top:4px}.rf-dt summary{cursor:pointer;color:#1ec87a}.rf-dt div{max-height:180px;overflow:auto;margin-top:4px;color:var(--tx,#dbe7f0)}
+.rf-mais{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:128px;border:1.5px dashed #1ec87a;border-radius:12px;background:rgba(30,200,122,.06);color:#1ec87a;cursor:pointer;font:inherit}
+.rf-mais span{font-size:34px;line-height:1;font-weight:300}.rf-mais small{font-size:12px}.rf-mais:hover{background:rgba(30,200,122,.14)}
 </style>
 </head>
 <body>
@@ -180,6 +192,7 @@ textarea.sm{min-height:110px}
           <label for="dTit">Título</label><input id="dTit" placeholder="Ex.: Campanha de lançamento — Janeiro" required>
           <label for="dPrazo">Prazo (opcional)</label><input id="dPrazo" placeholder="Ex.: 10/01">
           <label for="dBrief">Briefing</label><textarea id="dBrief" class="sm" placeholder="Objetivo, público, oferta, canais, peças desejadas, referências e restrições." required></textarea>
+          <div class="rf" id="dRefs"></div>
           <p class="err" id="dErr"></p><button class="btn go" id="dBtn" style="width:100%">Enviar para a equipe</button>
         </form>
         <div class="card"><h3>Equipe ao vivo</h3><ul class="feed" id="eFeed"></ul></div>
@@ -223,6 +236,7 @@ textarea.sm{min-height:110px}
         <label for="clNome">Nome</label><input id="clNome" required>
         <label for="clSeg">Segmento</label><input id="clSeg" placeholder="Ex.: Clínica odontológica">
         <label for="clMarca">Marca e diretrizes</label><textarea id="clMarca" placeholder="Posicionamento, público, tom de voz, cores e fontes, diferenciais, concorrentes, palavras a usar e evitar, links."></textarea>
+        <div class="rf" id="clRefs"></div>
         <p class="err" id="clErr"></p>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn go">Salvar cliente</button><button type="button" class="btn" id="clNovo">Limpar</button></div>
       </form>
@@ -291,6 +305,7 @@ textarea.sm{min-height:110px}
 </div>
 
 <script src="/pecas.js"></script>
+<script src="/refs.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i);
@@ -299,6 +314,7 @@ const AREAS={vendas:'Vendas',marketing:'Marketing',financeiro:'Financeiro',atend
 const hora=d=>{const x=new Date(d.includes?.('T')||d.includes?.('Z')?d:d+'Z');return isNaN(x)?'':x.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
 const quando=iso=>new Date(iso).toLocaleString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),3000)}
+window.api=(...a)=>api(...a);
 async function api(u,o={}){
   const r=await fetch(u,{...o,headers:{'Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});
   if(r.status===401&&u!=='/api/login'&&u!=='/api/primeiro-acesso'){showLogin();throw new Error('login')}
@@ -396,8 +412,9 @@ async function estudio(){
   $('eFeed').innerHTML=d.registros.length?d.registros.map(r=>`<li><span><b>${esc(nomeAg(r.agente))}</b> · ${esc(r.texto)}<small class="note" style="display:block">${esc(r.titulo||'')}</small></span><time>${hora(r.criado_em)}</time></li>`).join(''):'<li class="note">Envie a primeira demanda para ver a equipe trabalhando.</li>';
 }
 $('fDem').addEventListener('submit',async e=>{e.preventDefault();$('dErr').textContent='';$('dBtn').disabled=true;
-  try{const r=await api('/api/estudio/demandas',{method:'POST',body:{cliente_id:$('dCli').value,titulo:$('dTit').value,prazo:$('dPrazo').value,briefing:$('dBrief').value}});
-    $('dTit').value=$('dPrazo').value=$('dBrief').value='';toast('Demanda enviada para a equipe');location.hash='demanda-'+r.id}
+  try{const n=dRefs.quantidade();const r=await api('/api/estudio/demandas',{method:'POST',body:{cliente_id:$('dCli').value,titulo:$('dTit').value,prazo:$('dPrazo').value,briefing:$('dBrief').value,aguardar_anexos:n}});
+    if(n){$('dBtn').textContent='Enviando referências…';const falhas=await dRefs.enviarPara({demanda_id:r.id});$('dBtn').textContent='Enviar para a equipe';if(falhas)toast('Alguma referência não foi enviada. Você pode adicioná-la na página da demanda.')}
+    dRefs.limpar();$('dTit').value=$('dPrazo').value=$('dBrief').value='';toast('Demanda enviada para a equipe');location.hash='demanda-'+r.id}
   catch(x){$('dErr').textContent=x.message}$('dBtn').disabled=false});
 
 let dmUlt='',abertos=new Set();
@@ -428,7 +445,7 @@ async function demanda(id){
      <div id="dmPecas"><p class="note">Desenhando as peças…</p></div></div>`
    :D.etapa==='entregue'?`<div class="card" style="margin-bottom:16px"><h3>Material final</h3><p class="note">Este projeto foi aprovado antes da produção automática.</p><button class="btn go" id="dmRefazer">Gerar artes e motion narrado</button></div>`:''}
   <div class="grid"><div class="col">
-   <div class="card"><h3>Briefing</h3><div class="md">${md(D.briefing)}</div></div>
+   <div class="card"><h3>Briefing</h3><div class="md">${md(D.briefing)}</div><div class="rf" id="dmRefs"></div></div>
    ${D.plano?`<div class="card"><h3>Plano do Diretor Geral</h3><p><b>Objetivo:</b> ${esc(D.plano.objetivo)}</p><p class="note">${esc(D.plano.resumo)}</p></div>`:''}
    ${bloco('est','Estratégia e pesquisa',D.estrategia)}${bloco('con','Conceito criativo',D.conceito)}
    <div class="card"><h3>Entregas dos especialistas <span class="note">${d.tarefas.filter(t=>t.status==='aprovado').length}/${d.tarefas.length} aprovadas</span></h3>
@@ -444,6 +461,7 @@ async function demanda(id){
   if($('dmZip'))$('dmZip').onclick=async()=>{const b=$('dmZip');b.disabled=true;b.textContent='Preparando o pacote…';try{await PECAS.pacote(d,{audioUrl,nomeAg})}finally{b.disabled=false;b.textContent='Baixar artes, narração e textos (ZIP)'}};
   const gerarVoz=async()=>{try{await api(`/api/estudio/demandas/${id}/narracao`,{method:'POST'});toast('Narração pronta')}catch(x){toast(x.message)}};
   if($('dmVoz'))$('dmVoz').onclick=async()=>{$('dmVoz').disabled=true;$('dmVoz').textContent='Gravando a narração…';await gerarVoz();dmUlt='';demanda(id)};
+  if($('dmRefs'))Refs($('dmRefs'),{titulo:'Referências desta demanda'}).definir({demanda_id:D.id});
   if($('dmRefazer'))$('dmRefazer').onclick=async()=>{const b=$('dmRefazer');b.disabled=true;b.textContent='O Diretor de Arte está finalizando as peças…';try{await api(`/api/estudio/demandas/${id}/pecas`,{method:'POST'});b.textContent='Gravando a narração…';await gerarVoz();toast('Material pronto');dmUlt='';demanda(id)}catch(x){toast(x.message);b.disabled=false;b.textContent='Tentar de novo'}};
   if($('dmOk'))$('dmOk').onclick=()=>dec('aprovar');
   if($('dmAjB'))$('dmAjB').onclick=()=>dec('ajustar');
@@ -520,11 +538,16 @@ async function equipe(){
 async function clientes(){
   let d;try{d=await api('/api/estudio')}catch{return}E=d;
   $('clLista').innerHTML=d.clientes.length?d.clientes.map(c=>`<button class="row" data-cl="${c.id}"><div>${esc(c.nome)}<small>${esc(c.segmento||'')}</small></div><span class="tag mu">Editar</span></button>`).join(''):'<p class="note">Cadastre o primeiro cliente. A equipe usa a marca e as diretrizes dele em todas as demandas.</p>';
-  document.querySelectorAll('[data-cl]').forEach(b=>b.onclick=()=>{const c=d.clientes.find(x=>x.id===Number(b.dataset.cl));$('clId').value=c.id;$('clNome').value=c.nome;$('clSeg').value=c.segmento||'';$('clMarca').value=c.marca||'';$('clTit').textContent='Editar cliente'});
+  document.querySelectorAll('[data-cl]').forEach(b=>b.onclick=()=>{const c=d.clientes.find(x=>x.id===Number(b.dataset.cl));$('clId').value=c.id;$('clNome').value=c.nome;$('clSeg').value=c.segmento||'';$('clMarca').value=c.marca||'';$('clTit').textContent='Editar cliente';clRefs.definir({cliente_id:c.id})});
 }
-$('clNovo').onclick=()=>{$('clId').value=$('clNome').value=$('clSeg').value=$('clMarca').value='';$('clTit').textContent='Novo cliente'};
+const clRefs=Refs($('clRefs'),{titulo:'Referências do cliente'});
+const dRefs=Refs($('dRefs'),{titulo:'Referências desta demanda'});
+$('clNovo').onclick=()=>{$('clId').value=$('clNome').value=$('clSeg').value=$('clMarca').value='';$('clTit').textContent='Novo cliente';clRefs.limpar()};
 $('fCli').addEventListener('submit',async e=>{e.preventDefault();$('clErr').textContent='';
-  try{await api('/api/estudio/clientes',{method:'POST',body:{id:$('clId').value||null,nome:$('clNome').value,segmento:$('clSeg').value,marca:$('clMarca').value}});toast('Cliente salvo');$('clNovo').click();clientes()}catch(x){$('clErr').textContent=x.message}});
+  try{const r=await api('/api/estudio/clientes',{method:'POST',body:{id:$('clId').value||null,nome:$('clNome').value,segmento:$('clSeg').value,marca:$('clMarca').value}});
+    $('clId').value=r.id;
+    if(clRefs.quantidade()&&await clRefs.enviarPara({cliente_id:r.id})){clientes();throw new Error('Cliente salvo, mas alguma referência não foi enviada. Veja o motivo no arquivo e tente de novo.')}
+    toast('Cliente salvo');$('clNovo').click();clientes()}catch(x){$('clErr').textContent=x.message}});
 
 // ---- leads ----
 let sel=null;

@@ -2,6 +2,8 @@
 const crypto = require('crypto');
 const { waitUntil } = require('@vercel/functions');
 const chat = require('./chat');
+const anexos = require('./anexos');
+const express = require('express');
 const { db, evento, webhookToken, getConfig, setConfig } = require('../db');
 const { AGENTES, POR_ID } = require('./agentes');
 const motor = require('./motor');
@@ -114,6 +116,7 @@ module.exports = function rotas(app, { auth, h }) {
     const ins = await db('demandas').insert({
       cliente_id: cliente_id ? Number(cliente_id) : null, titulo: String(titulo).trim().slice(0, 200),
       briefing: String(briefing).slice(0, 12000), prazo: String(prazo || '').slice(0, 60), etapa: 'planejamento',
+      ...(Number(req.body.aguardar_anexos) > 0 ? { trabalhando_ate: Date.now() + 60000 } : {}),
     }, ['id']);
     const id = typeof ins[0] === 'object' ? ins[0].id : ins[0];
     await db('registros').insert({ demanda_id: id, agente: 'ceo', texto: 'CEO enviou o briefing' });
@@ -131,6 +134,44 @@ module.exports = function rotas(app, { auth, h }) {
     if (!ok) return res.status(409).json({ erro: 'A equipe já está trabalhando nesta demanda.' });
     try { res.json({ ok: true, pecas: await motor.gerarPecas(d) }); }
     finally { await db('demandas').where({ id: d.id }).update({ trabalhando_ate: 0 }); }
+  }));
+
+  // Referências (imagem, PDF e vídeo).
+  app.get('/api/estudio/anexos', auth, h(async (req, res) => {
+    const f = req.query.cliente_id ? { cliente_id: Number(req.query.cliente_id) } : req.query.demanda_id ? { demanda_id: Number(req.query.demanda_id) } : null;
+    if (!f) return res.status(400).json({ erro: 'Informe o cliente ou a demanda.' });
+    res.json({ anexos: await anexos.listar(f), modo: anexos.modo() });
+  }));
+  app.post('/api/estudio/anexos', auth, h(async (req, res) => {
+    const { cliente_id, demanda_id, nome, mime, tamanho } = req.body || {};
+    res.json(await anexos.criar({ cliente_id, demanda_id, nome, mime, tamanho: Number(tamanho) }));
+  }));
+  app.put('/api/estudio/anexos/:id/conteudo', auth, express.raw({ type: () => true, limit: anexos.LIMITE_BANCO }), h(async (req, res) => {
+    await anexos.salvarNoBanco(Number(req.params.id), req.body);
+    res.json({ ok: true });
+  }));
+  app.post('/api/estudio/anexos/:id/concluir', auth, h(async (req, res) => {
+    const id = Number(req.params.id);
+    await db('anexos').where({ id, status: 'enviando' }).update({ status: 'analisando' });
+    waitUntil(anexos.analisar(id).then(() => acionar(req)).catch(e => console.error('anexo:', e)));
+    res.json({ ok: true });
+  }));
+  app.post('/api/estudio/anexos/:id/reanalisar', auth, h(async (req, res) => {
+    waitUntil(anexos.analisar(Number(req.params.id)).catch(e => console.error('anexo:', e)));
+    res.json({ ok: true });
+  }));
+  app.get('/api/estudio/anexos/:id/arquivo', auth, h(async (req, res) => {
+    const a = await db('anexos').where({ id: Number(req.params.id) }).first();
+    if (!a) return res.sendStatus(404);
+    const link = await anexos.linkTemporario(a);
+    if (link) return res.redirect(link);
+    const buf = await anexos.bytes(a);
+    if (!buf) return res.sendStatus(404);
+    res.set('Content-Type', a.mime).set('Content-Disposition', `inline; filename="${encodeURIComponent(a.nome)}"`).send(buf);
+  }));
+  app.delete('/api/estudio/anexos/:id', auth, h(async (req, res) => {
+    await anexos.remover(Number(req.params.id));
+    res.json({ ok: true });
   }));
 
   // Chat da equipe.

@@ -152,6 +152,20 @@ async function migrate() {
     t.timestamp('atualizado_em').defaultTo(db.fn.now());
   });
   if (!(await db.schema.hasColumn('demandas', 'pecas'))) await db.schema.alterTable('demandas', t => { t.text('pecas'); });
+  await table('anexos', t => {
+    t.increments('id');
+    t.integer('cliente_id').index();
+    t.integer('demanda_id').index();
+    t.string('nome', 200);
+    t.string('mime', 80);
+    t.integer('tamanho');
+    t.string('caminho', 300);
+    t.string('status', 20).defaultTo('enviando'); // enviando, analisando, pronto, sem_analise, erro
+    t.text('analise');
+    t.text('erro');
+    t.text('dados'); // só sem Supabase Storage (base64)
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
   await table('chat', t => {
     t.increments('id');
     t.string('autor', 40).notNullable(); // ceo ou id do agente
