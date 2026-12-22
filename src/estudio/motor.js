@@ -7,10 +7,17 @@ const voz = require('../voz');
 const anexos = require('./anexos');
 
 const ETAPAS_ATIVAS = ['planejamento', 'estrategia', 'conceito', 'execucao', 'revisao', 'auditoria', 'producao'];
+// Depois da produção: revisao_final (você confere os arquivos) → pronto_envio → entregue (envio ao cliente registrado).
+const ETAPAS_MATERIAL = ['revisao_final', 'pronto_envio', 'entregue'];
 const MAX_VERSOES = 3;      // execução original + até 2 ajustes por tarefa
 const MAX_AUDITORIAS = 2;   // auditoria pode devolver o trabalho uma vez
 
-const registrar = (demanda_id, agente, texto) => db('registros').insert({ demanda_id, agente, texto: String(texto).slice(0, 1000) });
+// Não repete o mesmo aviso do mesmo agente na mesma demanda em menos de 15 minutos.
+async function registrar(demanda_id, agente, texto) {
+  const t = String(texto).slice(0, 1000);
+  const igual = await db('registros').where({ demanda_id, agente, texto: t }).andWhere('criado_em', '>', new Date(Date.now() - 15 * 60000)).first();
+  if (!igual) await db('registros').insert({ demanda_id, agente, texto: t });
+}
 const atualizar = (id, campos) => db('demandas').where({ id }).update({ ...campos, atualizado_em: db.fn.now() });
 
 async function emLotes(itens, n, fn) {
@@ -321,12 +328,12 @@ function textoDaNarracao(texto, narracao) {
   return out;
 }
 
-async function gerarPecas(d) {
+async function gerarPecas(d, anterior = null) {
   const ts = await db('tarefas').where({ demanda_id: d.id });
   const ag = POR_ID.diretor_arte;
   const p = await chamar({
     system: personaSistema(ag) + '\nAgora você finaliza as peças: transforma o trabalho aprovado em artes prontas que serão desenhadas automaticamente em modelos tipográficos (sem fotos). Use as cores da marca do cliente; garanta contraste alto entre texto e fundo.',
-    user: `${await contexto(d)}\n\nCONCEITO APROVADO:\n${corte(d.conceito, 4000)}\n\nENTREGAS APROVADAS:\n${ts.map(t => `=== ${POR_ID[t.agente].nome}\n${corte(t.saida, 3500)}`).join('\n\n')}\n\nMonte as peças finais exatamente com os textos aprovados (posts, carrosséis, stories pedidos no briefing). Monte também o motion narrado: use o roteiro aprovado, se houver; senão, crie um a partir do conceito e das copies. Regra do motion: o texto na tela de cada cena deve ser um trecho literal do que a voz fala nessa cena; a narração inteira aparece como legenda.${d.ajuste_material ? `\n\nPEDIDO DE AJUSTE DO CEO NO MATERIAL FINAL (prioridade máxima, corrija exatamente isto):\n${d.ajuste_material}` : ''}`,
+    user: `${await contexto(d)}\n\nCONCEITO APROVADO:\n${corte(d.conceito, 4000)}\n\nENTREGAS APROVADAS:\n${ts.map(t => `=== ${POR_ID[t.agente].nome}\n${corte(t.saida, 3500)}`).join('\n\n')}\n\nMonte as peças finais exatamente com os textos aprovados (posts, carrosséis, stories pedidos no briefing). Monte também o motion narrado: use o roteiro aprovado, se houver; senão, crie um a partir do conceito e das copies. Regra do motion: o texto na tela de cada cena deve ser um trecho literal do que a voz fala nessa cena; a narração inteira aparece como legenda.${d.ajuste_material ? `\n\nPEDIDO DE AJUSTE DO CEO NO MATERIAL FINAL (prioridade máxima, corrija exatamente isto):\n${d.ajuste_material}` : ''}${anterior && d.ajuste_material ? `\n\nVERSÃO ANTERIOR (base obrigatória). Ajuste pontual: altere SOMENTE o que o pedido acima exige e copie todo o resto exatamente igual (mesmos textos, cenas, narração, cores, estilo e ordem). Não reescreva o que não foi pedido.\n${JSON.stringify({ paleta: anterior.paleta, estilo: anterior.estilo, artes: anterior.artes, vinheta: anterior.vinheta })}` : ''}`,
     schema: SCHEMA_PECAS, effort: 'medium', max_tokens: 6000,
   });
   const pal = p.paleta || {};
@@ -346,35 +353,127 @@ async function gerarPecas(d) {
 }
 
 // Narração do motion com a voz do Google; o vídeo é montado no painel sincronizado com ela.
-async function gerarNarracao(d, pec) {
-  const v = pec.vinheta;
-  const falas = [...v.cenas.map(c => c.narracao), v.narracao_final].filter(Boolean);
-  if (!falas.length) return null;
-  const wav = await voz.falar(falas.join('\n\n'));
+const textoNarracao = pec => [...(pec?.vinheta?.cenas || []).map(c => c.narracao), pec?.vinheta?.narracao_final].filter(Boolean).join('\n\n');
+
+// Grava a narração de uma versão. Se o texto falado não mudou, reaproveita a gravação anterior (mesma voz e tempo).
+async function gerarNarracao(d, pec, versao = null, anterior = null) {
+  const texto = textoNarracao(pec);
+  if (!texto) return null;
+  if (anterior?.narracao_id && textoNarracao(anterior.pecas) === texto) {
+    const m = await db('midias').where({ id: anterior.narracao_id }).first();
+    if (m) { pec.narracao_reaproveitada = anterior.numero; return { duracao: m.duracao, id: m.id }; }
+  }
+  const wav = await voz.falar(texto);
   const duracao = voz.duracaoWav(wav);
-  await db('midias').where({ demanda_id: d.id, tipo: 'narracao' }).del();
-  await db('midias').insert({ demanda_id: d.id, tipo: 'narracao', mime: 'audio/wav', dados: wav.toString('base64'), duracao });
-  return duracao;
+  if (!versao) await db('midias').where({ demanda_id: d.id, tipo: 'narracao' }).whereNull('versao').del();
+  const ins = await db('midias').insert({ demanda_id: d.id, tipo: 'narracao', mime: 'audio/wav', dados: wav.toString('base64'), duracao, versao }).returning('id');
+  return { duracao, id: typeof ins[0] === 'object' ? ins[0].id : ins[0] };
+}
+
+// Conferência automática do arquivo; o que o sistema não consegue ver ou ouvir fica como revisão manual.
+function contraste(a, b) {
+  const lum = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05);
+}
+function conferir(pec, anterior) {
+  const itens = [];
+  const add = (grupo, nome, ok, detalhe) => itens.push({ grupo, nome, status: ok === null ? 'manual' : ok ? 'ok' : 'erro', detalhe });
+  const cenas = pec.vinheta?.cenas || [];
+  const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 2);
+  const fieis = cenas.filter(c => { const f = new Set(norm(c.narracao)), w = norm(c.texto); return !w.length || w.filter(x => f.has(x)).length / w.length >= 0.6; }).length;
+  add('Motion design', 'Texto na tela igual à fala de cada cena', fieis === cenas.length, `${fieis} de ${cenas.length} cenas`);
+  add('Motion design', 'Legenda com a narração completa', cenas.every(c => c.narracao), cenas.every(c => c.narracao) ? 'todas as cenas têm legenda' : 'há cena sem fala');
+  const ct = contraste(pec.paleta.texto, pec.paleta.fundo);
+  add('Motion design', 'Contraste do texto com o fundo', ct >= 4.5, `${ct.toFixed(1)}:1 (mínimo 4,5:1)`);
+  if (pec.narracao?.intencional) add('Edição e som', 'Narração', true, 'vídeo sem voz: o roteiro aprovado não tem fala (ausência intencional)');
+  else add('Edição e som', 'Narração gravada', !!pec.narracao?.ok, pec.narracao?.ok ? `${pec.narracao.duracao} s${pec.narracao_reaproveitada ? ` (mesma gravação da versão ${pec.narracao_reaproveitada})` : ''}` : (pec.narracao?.erro || 'sem narração'));
+  if (!pec.narracao?.intencional) add('Edição e som', 'Vídeo termina depois da última fala', !!pec.narracao?.ok, pec.narracao?.ok ? 'o tempo das cenas é calculado a partir da duração da voz, com 1 s de folga no final' : 'sem narração para sincronizar');
+  add('Exportação', 'Formato 1080×1920 (9:16), 30 quadros por segundo', true, 'definido pelo gerador do motion');
+  const nArtes = (pec.artes || []).reduce((n, a) => n + a.slides.length, 0);
+  add('Exportação', 'Artes geradas', nArtes > 0, `${nArtes} arquivo(s) PNG`);
+  if (anterior) add('Versões', 'Comparação com a versão anterior', null, 'use "Comparar" para ver lado a lado');
+  add('Revisão final', 'Assistir ao vídeo inteiro e ouvir a narração até o fim', null, 'Revisão manual pendente: o sistema não assiste nem ouve o arquivo');
+  return itens;
 }
 
 async function producao(d) {
-  const pec = d.pecas && d.producao_pecas_ok ? JSON.parse(d.pecas) : await gerarPecas(d);
-  try {
-    const dur = await gerarNarracao(d, pec);
-    pec.narracao = dur ? { ok: true, duracao: Math.round(dur * 10) / 10 } : { ok: false, erro: 'sem roteiro para narrar' };
-    if (dur) await registrar(d.id, 'diretor_audiovisual', `Gravou a narração (${Math.round(dur)} s) e sincronizou o motion`);
-  } catch (e) {
-    pec.narracao = { ok: false, erro: e.message };
-    await registrar(d.id, 'diretor_audiovisual', `Narração não gerada: ${e.message}. O motion segue sem voz; dá para gerar de novo na aba Projetos.`);
+  const ult = await db('versoes').where({ demanda_id: d.id }).orderBy('numero', 'desc').first();
+  const anterior = ult ? { ...ult, pecas: JSON.parse(ult.pecas) } : null;
+  const numero = (ult?.numero || 0) + 1;
+  // Reaproveita as peças já geradas quando só a narração falhou (não gasta a IA de novo).
+  let pec = null;
+  if (d.pecas_rascunho) { try { pec = JSON.parse(d.pecas_rascunho); } catch { pec = null; } }
+  if (!pec) {
+    pec = await gerarPecas(d, anterior);
+    await db('demandas').where({ id: d.id }).update({ pecas_rascunho: JSON.stringify(pec) });
   }
-  await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(pec) });
-  await atualizar(d.id, { etapa: 'entregue' });
-  await registrar(d.id, 'gerente_projetos', 'Material final pronto na aba Projetos');
+  let narr = null;
+  const precisaVoz = !!textoNarracao(pec);
+  if (precisaVoz) {
+    try {
+      narr = await gerarNarracao(d, pec, numero, anterior);
+      if (!narr) throw new Error('a narração voltou vazia');
+    } catch (e) {
+      // Vídeo narrado nunca fica pronto sem voz: tenta de novo mais tarde e, depois de 3 falhas, para e avisa.
+      const falhas = (d.falhas_voz || 0) + 1;
+      await registrar(d.id, 'diretor_audiovisual', `Narração da versão ${numero} falhou (tentativa ${falhas} de 3): ${e.message}`);
+      if (falhas >= 3) {
+        await atualizar(d.id, { etapa: 'erro', erro: `producao: a narração falhou 3 vezes (${corte(e.message, 200)}). O material não foi liberado sem a voz. Clique em Retomar para tentar de novo.`, falhas_voz: 0 });
+        await evento('estudio', `Narração falhou: ${d.titulo}`);
+      } else await db('demandas').where({ id: d.id }).update({ falhas_voz: falhas });
+      d._adiar = true; d._adiarMs = 120000;
+      return;
+    }
+    pec.narracao = { ok: true, duracao: Math.round(narr.duracao * 10) / 10 };
+    if (!pec.narracao_reaproveitada) await registrar(d.id, 'diretor_audiovisual', `Gravou a narração da versão ${numero} (${Math.round(narr.duracao)} s) e sincronizou o motion`);
+  } else pec.narracao = { ok: false, intencional: true, erro: 'Vídeo sem narração: o roteiro aprovado não tem fala.' };
+  const motivo = d.ajuste_material ? `Ajuste pedido: ${corte(d.ajuste_material, 400)}` : ult ? 'Nova produção' : 'Primeira versão após a aprovação do plano';
+  await db('versoes').where({ demanda_id: d.id, status: 'em_revisao' }).update({ status: 'substituida' });
+  await db('versoes').insert({ demanda_id: d.id, numero, pecas: JSON.stringify(pec), motivo, checklist: JSON.stringify(conferir(pec, anterior)), narracao_id: narr?.id || null, status: 'em_revisao' });
+  await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(pec), versao_atual: numero, ajuste_material: null, pecas_rascunho: null, falhas_voz: 0 });
+  await atualizar(d.id, { etapa: 'revisao_final' });
+  await registrar(d.id, 'gerente_projetos', `Versão ${numero} pronta para a sua revisão final (${motivo.toLowerCase()})`);
   if (d.ajuste_material) {
-    await db('demandas').where({ id: d.id }).update({ ajuste_material: null });
-    await db('chat').insert({ autor: d.ajuste_por || 'diretor_arte', texto: `Pronto: refiz o material da #${d.id} com o seu ajuste ("${corte(d.ajuste_material, 160)}"). Já está na demanda e na aba Projetos. Pressione F5 se a página estiver aberta.` });
+    await db('chat').insert({ autor: d.ajuste_por || 'diretor_arte', texto: `Pronto: a versão ${numero} da #${d.id} foi produzida com o seu ajuste ("${corte(d.ajuste_material, 160)}"). Ela está aguardando a sua revisão final na página da demanda. Pressione F5 se a página estiver aberta.` });
   }
-  await evento('estudio', `Material pronto para baixar: ${d.titulo}`);
+  await evento('estudio', `Versão ${numero} aguardando revisão final: ${d.titulo}`);
+}
+
+// Revisão final dos arquivos: aprovar (pronto para envio) ou pedir ajuste (nova versão).
+async function decidirArquivos(demanda_id, acao, comentario, usuario) {
+  const d = await db('demandas').where({ id: demanda_id }).first();
+  if (!d || d.etapa !== 'revisao_final') throw new Error('Não há arquivos aguardando revisão nesta demanda.');
+  if (acao === 'aprovar') {
+    await db('versoes').where({ demanda_id: d.id, numero: d.versao_atual }).update({ status: 'aprovada', aprovada_por: usuario, aprovada_em: db.fn.now() });
+    await atualizar(d.id, { etapa: 'pronto_envio' });
+    await registrar(d.id, 'ceo', `CEO aprovou os arquivos da versão ${d.versao_atual}: pronto para envio`);
+    return;
+  }
+  const txt = String(comentario || '').trim();
+  if (!txt) throw new Error('Descreva o ajuste que você quer.');
+  await db('demandas').where({ id: d.id }).update({ ajuste_material: txt.slice(0, 1500), ajuste_por: null, etapa: 'producao', pecas_rascunho: null, falhas_voz: 0, trabalhando_ate: 0, atualizado_em: db.fn.now() });
+  await registrar(d.id, 'ceo', `CEO pediu ajuste na versão ${d.versao_atual}: ${txt.slice(0, 300)}`);
+}
+
+async function marcarEntregue(demanda_id, obs, usuario) {
+  const d = await db('demandas').where({ id: demanda_id }).first();
+  if (!d || !['pronto_envio', 'entregue'].includes(d.etapa)) throw new Error('Só é possível registrar o envio depois de aprovar os arquivos.');
+  await db('demandas').where({ id: d.id }).update({ etapa: 'entregue', entregue_em: new Date(), entregue_por: usuario, entregue_obs: String(obs || '').slice(0, 500), atualizado_em: db.fn.now() });
+  await registrar(d.id, 'ceo', `Entregue ao cliente (versão ${d.versao_atual})${obs ? `: ${String(obs).slice(0, 200)}` : ''}`);
+}
+
+// Demandas finalizadas antes do sistema de versões viram a versão 1, pronta para envio.
+async function migrarVersoes() {
+  const antigas = await db('demandas').where({ etapa: 'entregue' }).whereNull('versao_atual').whereNotNull('pecas');
+  for (const d of antigas) {
+    let pec; try { pec = JSON.parse(d.pecas); } catch { continue; }
+    if (!pec?.artes) continue;
+    const m = await db('midias').where({ demanda_id: d.id, tipo: 'narracao' }).orderBy('id', 'desc').first();
+    if (m) await db('midias').where({ id: m.id }).update({ versao: 1 });
+    await db('versoes').insert({ demanda_id: d.id, numero: 1, pecas: d.pecas, motivo: 'Material produzido antes do controle de versões', checklist: JSON.stringify(conferir(pec, null)), narracao_id: m?.id || null, status: 'aprovada', aprovada_por: 'registro anterior' });
+    await db('demandas').where({ id: d.id }).update({ etapa: 'pronto_envio', versao_atual: 1 });
+  }
+  return antigas.length;
 }
 
 const ETAPA_FN = { planejamento, estrategia, conceito, execucao, revisao, auditoria, producao };
@@ -401,7 +500,7 @@ async function trabalhar(limiteMs = 120000) {
       await registrar(d.id, 'gerente_projetos', `Falha na etapa ${d.etapa}: ${e.message}`);
       if (n >= 2) { await atualizar(d.id, { etapa: 'erro', erro: `${d.etapa}: ${e.message}` }); await evento('estudio', `Demanda parada por erro: ${d.titulo}`); }
     } finally {
-      await db('demandas').where({ id: d.id }).update({ trabalhando_ate: d._adiar ? Date.now() + 15000 : 0 });
+      await db('demandas').where({ id: d.id }).update({ trabalhando_ate: d._adiar ? Date.now() + (d._adiarMs || 15000) : 0 });
     }
   }
   const resta = await db('demandas').whereIn('etapa', ETAPAS_ATIVAS).count('* as n').first();
@@ -414,7 +513,7 @@ async function decidirCeo(demanda_id, acao, comentario, usuario) {
   await db('aprovacoes').where({ status: 'pendente', tipo: 'estudio' }).andWhere('payload', 'like', `%"demanda_id":${demanda_id}}%`)
     .update({ status: acao === 'aprovar' ? 'aprovado' : 'recusado', decidido_por: usuario, decidido_em: db.fn.now() });
   if (acao === 'aprovar') {
-    await atualizar(d.id, { etapa: 'producao' });
+    await atualizar(d.id, { etapa: 'producao', pecas_rascunho: null, falhas_voz: 0 });
     await registrar(d.id, 'ceo', 'CEO aprovou a entrega; a produção do material final começou');
     await evento('estudio', `${usuario} aprovou: ${d.titulo}`);
     return;
@@ -427,4 +526,4 @@ async function decidirCeo(demanda_id, acao, comentario, usuario) {
   await evento('estudio', `${usuario} pediu ajustes em: ${d.titulo}`);
 }
 
-module.exports = { trabalhar, decidirCeo, decidirTarefa, liberarSePuder, gerarPecas, gerarNarracao, personaSistema, ETAPAS_ATIVAS };
+module.exports = { trabalhar, decidirCeo, decidirTarefa, liberarSePuder, decidirArquivos, marcarEntregue, migrarVersoes, gerarPecas, gerarNarracao, personaSistema, conferir, ETAPAS_ATIVAS, ETAPAS_MATERIAL };

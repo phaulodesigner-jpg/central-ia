@@ -46,6 +46,8 @@ async function garantirPulso(req) {
   }
 }
 
+let migrouVersoes = false;
+
 module.exports = function rotas(app, { auth, h }) {
   app.post('/api/estudio/trabalhar', h(async (req, res) => {
     if (req.get('x-estudio') !== tokenTrabalho()) return res.sendStatus(401);
@@ -56,8 +58,9 @@ module.exports = function rotas(app, { auth, h }) {
 
   app.get('/api/estudio', auth, h(async (req, res) => {
     garantirPulso(req).catch(() => {});
+    if (!migrouVersoes) { migrouVersoes = true; await motor.migrarVersoes().catch(e => { migrouVersoes = false; console.error('versões:', e); }); }
     const demandas = await db('demandas').leftJoin('clientes', 'clientes.id', 'demandas.cliente_id')
-      .select('demandas.id', 'demandas.titulo', 'demandas.etapa', 'demandas.prazo', 'demandas.rodada', 'demandas.erro', 'demandas.trabalhando_ate', 'demandas.criado_em', 'demandas.atualizado_em', 'clientes.nome as cliente')
+      .select('demandas.id', 'demandas.titulo', 'demandas.etapa', 'demandas.versao_atual', 'demandas.prazo', 'demandas.rodada', 'demandas.erro', 'demandas.trabalhando_ate', 'demandas.criado_em', 'demandas.atualizado_em', 'clientes.nome as cliente')
       .orderBy('demandas.id', 'desc').limit(100);
     const ativas = demandas.filter(d => motor.ETAPAS_ATIVAS.includes(d.etapa));
     // Quem está trabalhando agora: agentes das etapas em andamento.
@@ -81,7 +84,8 @@ module.exports = function rotas(app, { auth, h }) {
       agentes: AGENTES.map(a => ({ ...a, ocupado: ocupados[a.id] || [], entregas: Number(contagem.find(c => c.agente === a.id)?.n || 0) })),
       kpis: {
         em_producao: ativas.length,
-        aguardando: demandas.filter(d => ['aprovacao', 'decisao'].includes(d.etapa)).length,
+        aguardando: demandas.filter(d => ['aprovacao', 'decisao', 'revisao_final'].includes(d.etapa)).length,
+        prontos: demandas.filter(d => d.etapa === 'pronto_envio').length,
         entregues: demandas.filter(d => d.etapa === 'entregue').length,
         agentes_ativos: Object.keys(ocupados).length,
       },
@@ -98,6 +102,7 @@ module.exports = function rotas(app, { auth, h }) {
       tarefas: await db('tarefas').where({ demanda_id: d.id }).orderBy('id'),
       registros: await db('registros').where({ demanda_id: d.id }).orderBy('id'),
       bloqueios: d.etapa === 'decisao' ? await anexos.bloqueios(d) : [],
+      versoes: (await db('versoes').where({ demanda_id: d.id }).orderBy('numero', 'desc')).map(v => ({ ...v, pecas: v.pecas ? JSON.parse(v.pecas) : null, checklist: v.checklist ? JSON.parse(v.checklist) : [] })),
     });
   }));
 
@@ -127,14 +132,30 @@ module.exports = function rotas(app, { auth, h }) {
   }));
 
   // Gera (ou refaz) as peças finais de uma demanda já auditada, sem mudar a etapa.
+  // Refaz o material como uma nova versão (a versão anterior fica guardada). Com motivo, é um ajuste pontual.
   app.post('/api/estudio/demandas/:id/pecas', auth, h(async (req, res) => {
     const d = await db('demandas').where({ id: Number(req.params.id) }).first();
     if (!d) return res.status(404).json({ erro: 'Demanda não encontrada.' });
-    if (!['aprovacao', 'entregue'].includes(d.etapa)) return res.status(409).json({ erro: 'As peças são geradas depois da auditoria.' });
-    const ok = await db('demandas').where({ id: d.id }).andWhere('trabalhando_ate', '<', Date.now()).update({ trabalhando_ate: Date.now() + 120000 });
-    if (!ok) return res.status(409).json({ erro: 'A equipe já está trabalhando nesta demanda.' });
-    try { res.json({ ok: true, pecas: await motor.gerarPecas(d) }); }
-    finally { await db('demandas').where({ id: d.id }).update({ trabalhando_ate: 0 }); }
+    if (!motor.ETAPAS_MATERIAL.includes(d.etapa)) return res.status(409).json({ erro: 'O material é produzido depois da sua aprovação do plano.' });
+    const motivo = String(req.body?.motivo || '').trim().slice(0, 1500);
+    await db('demandas').where({ id: d.id }).update({ etapa: 'producao', ajuste_material: motivo || null, ajuste_por: null, pecas_rascunho: null, falhas_voz: 0, trabalhando_ate: 0, atualizado_em: db.fn.now() });
+    await db('registros').insert({ demanda_id: d.id, agente: 'ceo', texto: motivo ? `CEO pediu nova versão: ${motivo.slice(0, 300)}` : 'CEO pediu para refazer o material (nova versão)' });
+    acionar(req);
+    res.json({ ok: true });
+  }));
+
+  // Revisão final dos arquivos e registro do envio ao cliente.
+  app.post('/api/estudio/demandas/:id/arquivos', auth, h(async (req, res) => {
+    const acao = req.body?.acao === 'aprovar' ? 'aprovar' : 'ajustar';
+    try { await motor.decidirArquivos(Number(req.params.id), acao, req.body?.comentario, req.user?.email); }
+    catch (e) { return res.status(400).json({ erro: e.message }); }
+    if (acao === 'ajustar') acionar(req);
+    res.json({ ok: true });
+  }));
+  app.post('/api/estudio/demandas/:id/entregar', auth, h(async (req, res) => {
+    try { await motor.marcarEntregue(Number(req.params.id), req.body?.obs, req.user?.email); }
+    catch (e) { return res.status(400).json({ erro: e.message }); }
+    res.json({ ok: true });
   }));
 
   // Apagar: demanda (com tudo o que a equipe produziu), cliente e mensagens do chat.
@@ -237,7 +258,12 @@ module.exports = function rotas(app, { auth, h }) {
 
   // Narração do motion (WAV).
   app.get('/api/estudio/demandas/:id/narracao', auth, h(async (req, res) => {
-    const m = await db('midias').where({ demanda_id: Number(req.params.id), tipo: 'narracao' }).orderBy('id', 'desc').first();
+    const id = Number(req.params.id);
+    const d = await db('demandas').where({ id }).first();
+    const numero = Number(req.query.versao) || d?.versao_atual;
+    const v = numero ? await db('versoes').where({ demanda_id: id, numero }).first() : null;
+    const m = (v?.narracao_id && await db('midias').where({ id: v.narracao_id }).first())
+      || (!v && await db('midias').where({ demanda_id: id, tipo: 'narracao' }).orderBy('id', 'desc').first());
     if (!m) return res.status(404).json({ erro: 'Esta demanda ainda não tem narração.' });
     res.set('Content-Type', m.mime || 'audio/wav').set('Cache-Control', 'private, max-age=300').send(Buffer.from(m.dados, 'base64'));
   }));
@@ -248,8 +274,9 @@ module.exports = function rotas(app, { auth, h }) {
     if (!d?.pecas) return res.status(409).json({ erro: 'Gere as peças antes da narração.' });
     const pec = JSON.parse(d.pecas);
     try {
-      const dur = await motor.gerarNarracao(d, pec);
-      pec.narracao = dur ? { ok: true, duracao: Math.round(dur * 10) / 10 } : { ok: false, erro: 'sem roteiro para narrar' };
+      const n = await motor.gerarNarracao(d, pec, d.versao_atual || null);
+      pec.narracao = n ? { ok: true, duracao: Math.round(n.duracao * 10) / 10 } : { ok: false, erro: 'sem roteiro para narrar' };
+      if (n && d.versao_atual) await db('versoes').where({ demanda_id: d.id, numero: d.versao_atual }).update({ narracao_id: n.id, pecas: JSON.stringify(pec) });
     } catch (e) { pec.narracao = { ok: false, erro: e.message }; }
     await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(pec) });
     if (!pec.narracao.ok) return res.status(502).json({ erro: pec.narracao.erro });
@@ -259,12 +286,12 @@ module.exports = function rotas(app, { auth, h }) {
   // Projetos finalizados: material pronto para baixar e enviar ao cliente.
   app.get('/api/estudio/projetos', auth, h(async (req, res) => {
     const ds = await db('demandas').leftJoin('clientes', 'clientes.id', 'demandas.cliente_id')
-      .whereIn('demandas.etapa', ['producao', 'entregue'])
-      .select('demandas.id', 'demandas.titulo', 'demandas.etapa', 'demandas.pecas', 'demandas.atualizado_em', 'clientes.nome as cliente')
+      .whereIn('demandas.etapa', ['producao', ...motor.ETAPAS_MATERIAL])
+      .select('demandas.id', 'demandas.titulo', 'demandas.etapa', 'demandas.pecas', 'demandas.versao_atual', 'demandas.entregue_em', 'demandas.entregue_por', 'demandas.atualizado_em', 'clientes.nome as cliente')
       .orderBy('demandas.atualizado_em', 'desc').limit(200);
     res.json({ projetos: ds.map(d => {
       let p = null; try { p = d.pecas ? JSON.parse(d.pecas) : null; } catch {}
-      return { id: d.id, titulo: d.titulo, cliente: d.cliente, etapa: d.etapa, atualizado_em: d.atualizado_em,
+      return { id: d.id, titulo: d.titulo, cliente: d.cliente, etapa: d.etapa, atualizado_em: d.atualizado_em, versao: d.versao_atual, entregue_em: d.entregue_em, entregue_por: d.entregue_por,
         artes: p ? p.artes.reduce((n, a) => n + a.slides.length, 0) : 0, motion: !!p?.vinheta?.cenas?.length, narracao: p?.narracao || null };
     }) });
   }));

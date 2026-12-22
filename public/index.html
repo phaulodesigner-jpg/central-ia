@@ -39,8 +39,12 @@ main.wrap{padding-top:24px;padding-bottom:60px}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px}
 .col{display:flex;flex-direction:column;gap:16px}
 .kp{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#eKp{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1080px){#eKp{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){#eKp{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .k{background:var(--p);border:1px solid var(--ln);border-radius:14px;padding:14px}
 .k span{display:block;font-size:13px;color:var(--mu)}
+.k.zero b{color:var(--mu)}
 .k b{display:block;font:700 clamp(26px,3.4vw,36px)/1.15 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ac);margin-top:4px}
 .areas{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .area{background:var(--p);border:1px solid var(--ln);border-radius:14px;padding:12px}
@@ -393,10 +397,12 @@ document.addEventListener('click',async e=>{
 
 
 // ---- estúdio ----
-const ETAPA={planejamento:'Briefing',estrategia:'Estratégia',conceito:'Criação',execucao:'Criação',revisao:'Revisão',auditoria:'Auditoria',producao:'Entregue',aprovacao:'Sua aprovação',decisao:'Sua aprovação',entregue:'Entregue',erro:'Parada'};
-const COLS=['Briefing','Estratégia','Criação','Revisão','Auditoria','Sua aprovação','Entregue'];
-const ORDEM=['planejamento','estrategia','conceito','execucao','revisao','auditoria','aprovacao','producao','entregue'];
-const NOME_ETAPA={planejamento:'Plano do Diretor Geral',estrategia:'Estratégia e pesquisa',conceito:'Direção criativa',execucao:'Execução dos especialistas',revisao:'Revisões setoriais',auditoria:'Auditoria de qualidade',aprovacao:'Sua aprovação',decisao:'Precisa da sua decisão',producao:'Produção do material',entregue:'Entregue'};
+const ETAPA={planejamento:'Briefing',estrategia:'Estratégia',conceito:'Criação',execucao:'Criação',revisao:'Revisão',auditoria:'Auditoria',producao:'Sua aprovação',aprovacao:'Sua aprovação',decisao:'Sua aprovação',revisao_final:'Sua aprovação',pronto_envio:'Pronto e entregue',entregue:'Pronto e entregue',erro:'Parada'};
+const COLS=['Briefing','Estratégia','Criação','Revisão','Auditoria','Sua aprovação','Pronto e entregue'];
+const ORDEM=['planejamento','estrategia','conceito','execucao','revisao','auditoria','aprovacao','producao','revisao_final','pronto_envio','entregue'];
+const NOME_ETAPA={planejamento:'Plano do Diretor Geral',estrategia:'Estratégia e pesquisa',conceito:'Direção criativa',execucao:'Execução dos especialistas',revisao:'Revisões setoriais',auditoria:'Auditoria de qualidade',aprovacao:'Sua aprovação',decisao:'Precisa da sua decisão',producao:'Produção dos arquivos',revisao_final:'Revisão final dos arquivos',pronto_envio:'Pronto para envio',entregue:'Entregue ao cliente'};
+const MATERIAL=['revisao_final','pronto_envio','entregue'];
+const SUB_ETAPA={producao:'produzindo arquivos',revisao_final:'revisão final',decisao:'decisão sua',pronto_envio:'pronto para envio',entregue:'entregue ao cliente'};
 let E={agentes:[]};const nomeAg=id=>id==='ceo'?'Você (CEO)':(E.agentes.find(a=>a.id===id)?.nome||id);
 function md(t){
   const L=esc(t).split('\n');let o='',lst=false,pre=false;
@@ -415,11 +421,11 @@ function md(t){
 async function estudio(){
   let d;try{d=await api('/api/estudio')}catch{return}E=d;
   const k=d.kpis;
-  $('eKp').innerHTML=[['Em produção',k.em_producao],['Aguardando você',k.aguardando],['Entregues',k.entregues],['Agentes trabalhando',k.agentes_ativos]].map(x=>`<div class="k"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('');
+  $('eKp').innerHTML=[['Em produção',k.em_producao],['Para aprovar',k.aguardando],['Prontos para envio',k.prontos||0],['Entregues ao cliente',k.entregues],['Agentes trabalhando',k.agentes_ativos]].map(x=>`<div class="k${x[1]?'':' zero'}"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('');
   $('eVivo').innerHTML=k.em_producao?'<span class="vivo">equipe trabalhando</span>':'';
   const por={};for(const c of COLS)por[c]=[];const paradas=[];
   for(const x of d.demandas){if(x.etapa==='erro')paradas.push(x);else por[ETAPA[x.etapa]].push(x)}
-  $('eBoard').innerHTML=COLS.map(c=>`<div class="colb"><h4>${c}<span>${por[c].length}</span></h4>${(c==='Briefing'?paradas:[]).concat(por[c]).slice(0,c==='Entregue'?8:50).map(x=>`<button class="dm" data-dm="${x.id}">${esc(x.titulo)}<small>${esc(x.cliente||'Sem cliente')}${x.etapa==='erro'?' · <b style="color:#ff7a90">parada</b>':''}${x.etapa==='conceito'?' · conceito':''}${x.rodada&&x.etapa!=='entregue'?` · rodada ${x.rodada+1}`:''}</small></button>`).join('')||'<p class="note">—</p>'}</div>`).join('');
+  $('eBoard').innerHTML=COLS.map(c=>`<div class="colb"><h4>${c}<span>${por[c].length}</span></h4>${(c==='Briefing'?paradas:[]).concat(por[c]).slice(0,c==='Pronto e entregue'?8:50).map(x=>`<button class="dm" data-dm="${x.id}">${esc(x.titulo)}<small>${esc(x.cliente||'Sem cliente')}${x.etapa==='erro'?' · <b style="color:#ff7a90">parada</b>':''}${x.etapa==='conceito'?' · conceito':''}${SUB_ETAPA[x.etapa]?' · '+SUB_ETAPA[x.etapa]:''}${x.versao_atual?' · v'+x.versao_atual:''}${x.rodada&&x.etapa!=='entregue'?` · rodada ${x.rodada+1}`:''}</small></button>`).join('')||'<p class="note">—</p>'}</div>`).join('');
   const sel=$('dCli'),v=sel.value;
   sel.innerHTML='<option value="">Sem cliente</option>'+d.clientes.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('');sel.value=v;
   $('eFeed').innerHTML=d.registros.length?d.registros.map(r=>`<li><span><b>${esc(nomeAg(r.agente))}</b> · ${esc(r.texto)}<small class="note" style="display:block">${esc(r.titulo||'')}</small></span><time>${hora(r.criado_em)}</time></li>`).join(''):'<li class="note">Envie a primeira demanda para ver a equipe trabalhando.</li>';
@@ -430,11 +436,45 @@ $('fDem').addEventListener('submit',async e=>{e.preventDefault();$('dErr').textC
     dRefs.limpar();$('dTit').value=$('dPrazo').value=$('dBrief').value='';toast('Demanda enviada para a equipe');location.hash='demanda-'+r.id}
   catch(x){$('dErr').textContent=x.message}$('dBtn').disabled=false});
 
+// Arquivos finais: versão, revisão final com checklist, inventário do pacote, durações e histórico de versões.
+function materialHtml(d){
+  const D=d.demanda,P=D.pecas,V=d.versoes||[],atual=V.find(v=>v.numero===D.versao_atual)||V[0];
+  const nArtes=P.artes.reduce((n,a)=>n+a.slides.length,0);
+  const dims={feed:'1080×1350',story:'1080×1920',quadrado:'1080×1080'};
+  const fmts=[...new Set(P.artes.map(a=>dims[a.formato]))].join(', ');
+  const narr=P.narracao?.ok?P.narracao.duracao:null;
+  const dur=window.PECAS&&P.vinheta.cenas.length?PECAS.duracaoVinheta({...P.vinheta,_audio:narr||0,_t:null}):null;
+  const ic={ok:'✓',erro:'✗',manual:'◷'},cor={ok:'var(--ac)',erro:'#ff7a90',manual:'#f5b942'};
+  const lista=(atual?.checklist||[]);
+  const grupos=[...new Set(lista.map(i=>i.grupo))];
+  const st={revisao_final:['Aguardando sua revisão final','warn'],pronto_envio:['Pronto para envio',''],entregue:['Entregue ao cliente','']}[D.etapa]||['',''];
+  return `<div class="card" style="margin-bottom:16px"><h3>Arquivos finais <span class="tag ${st[1]}">${st[0]}</span> <span class="tag mu">versão ${D.versao_atual||1}</span></h3>
+   ${D.etapa==='revisao_final'?`<div class="dec" style="margin:0 0 14px"><h3 style="margin-bottom:6px">Confira os arquivos antes de liberar</h3>
+     <p class="note" style="margin:0 0 10px">A aprovação do plano não libera o vídeo. Assista ao motion inteiro, ouça a narração até o fim e veja as artes abaixo. Sua aprovação vale só para a versão ${D.versao_atual}.</p>
+     ${grupos.map(g=>`<p style="margin:10px 0 4px;font-weight:700">${esc(g)}</p>`+lista.filter(i=>i.grupo===g).map(i=>`<div style="display:flex;gap:8px;align-items:baseline;margin:2px 0"><b style="color:${cor[i.status]};width:16px">${ic[i.status]}</b><span>${esc(i.nome)}<small class="note" style="display:block">${esc(i.detalhe||'')}</small></span></div>`).join('')).join('')}
+     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn go" id="dmArqOk">Aprovar arquivos</button></div>
+     <label for="dmArqAj">Ou peça um ajuste pontual (só o trecho pedido muda; o resto da versão ${D.versao_atual} é mantido)</label><textarea id="dmArqAj" class="sm" placeholder="Ex.: na cena 2, troque “estética” por “enfeite” e mantenha todo o resto."></textarea>
+     <button class="btn" id="dmArqAjB" style="margin-top:8px">Pedir ajuste</button></div>`:''}
+   ${D.etapa==='pronto_envio'?`<div class="dec" style="margin:0 0 14px"><h3 style="margin-bottom:6px">Pronto para envio</h3><p class="note" style="margin:0 0 8px">Você aprovou a versão ${D.versao_atual}${atual?.aprovada_em?' em '+hora(atual.aprovada_em):''}. Depois de enviar ao cliente, registre aqui.</p>
+     <label for="dmEnvObs">Como foi enviado (opcional)</label><input id="dmEnvObs" placeholder="Ex.: enviado pelo WhatsApp para a Ana"><button class="btn go" id="dmEnv" style="margin-top:8px">Registrar envio ao cliente</button></div>`:''}
+   ${D.etapa==='entregue'?`<p class="note" style="margin:0 0 12px">Entregue ao cliente${D.entregue_em?' em '+hora(D.entregue_em):''}${D.entregue_por?' por '+esc(D.entregue_por):''}${D.entregue_obs?' · '+esc(D.entregue_obs):''}.</p>`:''}
+   ${P.narracao&&!P.narracao.ok&&!P.narracao.intencional?`<p class="coment">Narração não gerada: ${esc(P.narracao.erro||'')} <button class="btn sm2" id="dmVoz">Gerar narração</button></p>`:''}
+   <div class="tk" style="margin-bottom:12px"><b>O que você vai baixar (versão ${D.versao_atual||1})</b>
+     <ul style="margin:6px 0 0;padding-left:18px;font-size:14px"><li><b>Pacote ZIP</b>: ${nArtes} arte${nArtes===1?'':'s'} em PNG (${fmts||'—'})${narr?`, narração em WAV (${String(narr).replace('.',',')} s)`:''} e textos aprovados (textos.md).</li>
+     ${P.vinheta.cenas.length?`<li><b>Vídeo do motion</b>: baixado <b>separadamente</b>, no botão do motion, em 1080×1920 (9:16), 30 quadros por segundo. ${dur?`Duração do vídeo: ${dur.toFixed(1).replace('.',',')} s`:''}${narr?` · narração: ${String(narr).replace('.',',')} s (o vídeo termina depois da última fala)`:P.narracao?.intencional?' · sem narração (intencional)':''}.</li>`:''}</ul></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn go" id="dmZip">Baixar pacote ZIP</button></div>
+   ${V.length>1?`<p class="note" id="dmVerTit" style="margin:0 0 6px">Mostrando a versão ${D.versao_atual} (atual)</p>`:'<p id="dmVerTit" hidden></p>'}
+   <div id="dmPecas"><p class="note">Desenhando as peças…</p></div>
+   ${V.length?`<details class="tk" data-k="versoes" style="margin-top:14px"><summary>Versões (${V.length})</summary>${V.map(v=>`<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--ln)"><span><b>Versão ${v.numero}</b> <span class="tag ${v.status==='aprovada'?'':v.status==='em_revisao'?'warn':'mu'}">${{aprovada:'aprovada',em_revisao:'em revisão',substituida:'substituída'}[v.status]||v.status}</span><small class="note" style="display:block">${esc(v.motivo||'')} · ${hora(v.criado_em)}${v.aprovada_por?' · aprovada por '+esc(v.aprovada_por):''}</small></span><button type="button" class="btn sm ${v.numero===D.versao_atual?'go':''}" data-ver="${v.numero}">Ver</button></div>`).join('')}</details>`:''}
+   <details class="tk" style="margin-top:10px"><summary>Refazer o material (nova versão)</summary><label for="dmRefMot">Motivo (o que deve mudar). Sem motivo, a equipe refaz tudo do zero.</label><textarea id="dmRefMot" class="sm"></textarea><button class="btn" id="dmRefazer" style="margin-top:8px">Produzir nova versão</button></details>
+  </div>`;
+}
+
 let dmUlt='',abertos=new Set();
 async function demanda(id){
   let d;try{d=await api('/api/estudio/demandas/'+id)}catch(x){$('dmBody').innerHTML=`<p class="err">${esc(x.message)}</p>`;return}
   if(!E.agentes.length)try{E=await api('/api/estudio')}catch{}
-  const assin=JSON.stringify([(d.bloqueios||[]).map(a=>a.status),d.demanda.etapa,d.demanda.atualizado_em,d.tarefas.map(t=>[t.status,t.versao]),d.registros.length,d.demanda.pecas?.narracao,!!d.demanda.pecas]);
+  const assin=JSON.stringify([(d.versoes||[]).map(v=>v.status+v.numero),(d.bloqueios||[]).map(a=>a.status),d.demanda.etapa,d.demanda.atualizado_em,d.tarefas.map(t=>[t.status,t.versao]),d.registros.length,d.demanda.pecas?.narracao,!!d.demanda.pecas]);
   if(assin===dmUlt)return;dmUlt=assin;
   document.querySelectorAll('#dmBody details[data-k]').forEach(x=>x.open?abertos.add(x.dataset.k):abertos.delete(x.dataset.k));
   const D=d.demanda,i=ORDEM.indexOf(D.etapa==='decisao'?(D.retomar||'planejamento'):D.etapa),A=D.auditoria;
@@ -444,7 +484,7 @@ async function demanda(id){
   <div class="card" style="margin-bottom:16px"><h3>${esc(D.titulo)} <span class="tag ${D.etapa==='erro'?'bad':['aprovacao','decisao'].includes(D.etapa)?'warn':''}">${esc(NOME_ETAPA[D.etapa]||'Parada por erro')}</span></h3>
    <p class="note" style="margin:0">${esc(d.cliente?.nome||'Sem cliente')}${D.prazo?' · prazo '+esc(D.prazo):''} · criada em ${hora(D.criado_em)}</p>
    <ol class="passos">${ORDEM.filter(x=>x!=='conceito').map((x,j)=>{const jj=ORDEM.indexOf(x);return `<li class="${D.etapa==='erro'?'':jj<i?'feito':(jj===i||(x==='execucao'&&D.etapa==='conceito'))?'agora':''}">${NOME_ETAPA[x]}</li>`}).join('')}</ol>
-   ${ORDEM.includes(D.etapa)&&!['aprovacao','entregue'].includes(D.etapa)?'<span class="vivo">a equipe está trabalhando nesta demanda</span>':''}</div>
+   ${ORDEM.includes(D.etapa)&&!['aprovacao',...MATERIAL].includes(D.etapa)?'<span class="vivo">a equipe está trabalhando nesta demanda</span>':''}</div>
   ${D.etapa==='aprovacao'&&A?`<div class="dec"><h3 style="margin-bottom:6px">Pronta para sua aprovação · nota ${A.nota}/10</h3><div class="md">${md(A.resumo_executivo)}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn go" id="dmOk">Aprovar entrega</button></div>
     <label for="dmAj">Ou peça ajustes</label><textarea id="dmAj" class="sm" placeholder="Descreva o que a equipe deve mudar."></textarea>
@@ -458,13 +498,9 @@ async function demanda(id){
     ${(d.bloqueios||[]).map(a=>`<div class="tk"><header><b>${esc(a.nome)}</b><span class="tag bad">${a.status==='erro'?'análise falhou':a.status==='sem_analise'?'sem análise':'envio travado'}</span></header>${a.erro?`<p class="coment">${esc(a.erro)}</p>`:''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn go sm" data-arean="${a.id}">Analisar de novo</button><button type="button" class="btn sm" data-alib="${a.id}">Seguir sem esta análise</button></div></div>`).join('')}</div>`:''}
   ${D.etapa==='erro'?`<div class="dec" style="border-color:#ff7a90;background:#ff4d6d12"><h3>Demanda parada</h3><p class="note">${esc(D.erro)}</p><button class="btn go" id="dmRet">Retomar</button></div>`:''}
-  ${D.etapa==='entregue'&&A?`<div class="dec"><h3>Entrega aprovada</h3><div class="md">${md(A.resumo_executivo)}</div></div>`:''}
-  ${D.etapa==='producao'?`<div class="card" style="margin-bottom:16px"><h3>Material final <span class="vivo">em produção</span></h3><p class="note">O Diretor de Arte está finalizando as artes e a narração do motion. Em poucos minutos o material aparece aqui e na aba Projetos.</p></div>`
-   :D.pecas&&(D.pecas.artes.length||D.pecas.vinheta.cenas.length)?`<div class="card" style="margin-bottom:16px"><h3>Material final <span class="note">pronto para baixar e enviar ao cliente</span></h3>
-     ${D.pecas.narracao&&!D.pecas.narracao.ok?`<p class="coment">Narração não gerada: ${esc(D.pecas.narracao.erro||'')} <button class="btn sm2" id="dmVoz">Gerar narração</button></p>`:''}
-     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn go" id="dmZip">Baixar artes, narração e textos (ZIP)</button>${['aprovacao','entregue'].includes(D.etapa)?'<button class="btn" id="dmRefazer">Refazer o material</button>':''}</div>
-     <div id="dmPecas"><p class="note">Desenhando as peças…</p></div></div>`
-   :D.etapa==='entregue'?`<div class="card" style="margin-bottom:16px"><h3>Material final</h3><p class="note">Este projeto foi aprovado antes da produção automática.</p><button class="btn go" id="dmRefazer">Gerar artes e motion narrado</button></div>`:''}
+  
+  ${D.etapa==='producao'?`<div class="card" style="margin-bottom:16px"><h3>Arquivos finais <span class="vivo">em produção</span></h3><p class="note">${D.versao_atual?`A versão ${D.versao_atual+1} está sendo produzida${D.ajuste_material?` com o ajuste: “${esc(D.ajuste_material)}”`:''}. A versão ${D.versao_atual} continua guardada.`:'O Diretor de Arte está finalizando as artes e o Diretor Audiovisual grava a narração.'} Quando terminar, os arquivos aparecem aqui para a sua revisão final.</p></div>`
+   :MATERIAL.includes(D.etapa)&&D.pecas?materialHtml(d):D.etapa==='entregue'?`<div class="card" style="margin-bottom:16px"><h3>Arquivos finais</h3><p class="note">Este projeto foi aprovado antes da produção automática.</p><button class="btn go" id="dmRefazer">Produzir artes e motion narrado</button></div>`:''}
   <div class="grid"><div class="col">
    <div class="card"><h3>Briefing</h3><div class="md">${md(D.briefing)}</div><div class="rf" id="dmRefs"></div></div>
    ${D.plano?`<div class="card"><h3>Plano do Diretor Geral</h3><p><b>Objetivo:</b> ${esc(D.plano.objetivo)}</p><p class="note">${esc(D.plano.resumo)}</p></div>`:''}
@@ -477,14 +513,22 @@ async function demanda(id){
    <div class="col"><div class="card"><h3>Histórico</h3><ul class="feed">${d.registros.slice().reverse().map(r=>`<li><span><b>${esc(nomeAg(r.agente))}</b> · ${esc(r.texto)}</span><time>${hora(r.criado_em)}</time></li>`).join('')}</ul></div></div>
   </div>`;
   const dec=async(acao)=>{try{await api(`/api/estudio/demandas/${id}/decidir`,{method:'POST',body:{acao,comentario:$('dmAj')?.value}});toast(acao==='aprovar'?'Entrega aprovada':'Ajustes enviados para a equipe');dmUlt='';demanda(id)}catch(x){toast(x.message)}};
-  const audioUrl=D.pecas?.narracao?.ok?`/api/estudio/demandas/${id}/narracao?v=${encodeURIComponent(D.pecas.narracao.duracao)}`:null;
+  const audioUrl=D.pecas?.narracao?.ok?`/api/estudio/demandas/${id}/narracao?versao=${D.versao_atual||''}&d=${encodeURIComponent(D.pecas.narracao.duracao)}`:null;
   if(D.pecas&&$('dmPecas')&&window.PECAS)PECAS.montar($('dmPecas'),D.pecas,d.cliente?.nome||'',esc,{audioUrl});
-  if($('dmZip'))$('dmZip').onclick=async()=>{const b=$('dmZip');b.disabled=true;b.textContent='Preparando o pacote…';try{await PECAS.pacote(d,{audioUrl,nomeAg})}finally{b.disabled=false;b.textContent='Baixar artes, narração e textos (ZIP)'}};
+  if($('dmZip'))$('dmZip').onclick=async()=>{const b=$('dmZip');b.disabled=true;b.textContent='Preparando o pacote…';try{await PECAS.pacote(d,{audioUrl,nomeAg})}finally{b.disabled=false;b.textContent='Baixar pacote ZIP'}};
   const gerarVoz=async()=>{try{await api(`/api/estudio/demandas/${id}/narracao`,{method:'POST'});toast('Narração pronta')}catch(x){toast(x.message)}};
   if($('dmVoz'))$('dmVoz').onclick=async()=>{$('dmVoz').disabled=true;$('dmVoz').textContent='Gravando a narração…';await gerarVoz();dmUlt='';demanda(id)};
   if($('dmApagar'))$('dmApagar').onclick=()=>apagarDemanda(D.id,D.titulo,()=>{location.hash='estudio'});
   if($('dmRefs'))Refs($('dmRefs'),{titulo:'Referências desta demanda'}).definir({demanda_id:D.id});
-  if($('dmRefazer'))$('dmRefazer').onclick=async()=>{const b=$('dmRefazer');b.disabled=true;b.textContent='O Diretor de Arte está finalizando as peças…';try{await api(`/api/estudio/demandas/${id}/pecas`,{method:'POST'});b.textContent='Gravando a narração…';await gerarVoz();toast('Material pronto');dmUlt='';demanda(id)}catch(x){toast(x.message);b.disabled=false;b.textContent='Tentar de novo'}};
+  if($('dmRefazer'))$('dmRefazer').onclick=async()=>{const b=$('dmRefazer');b.disabled=true;try{await api(`/api/estudio/demandas/${id}/pecas`,{method:'POST',body:{motivo:$('dmRefMot')?.value||''}});toast('Nova versão em produção. A versão atual fica guardada.');dmUlt='';demanda(id)}catch(x){toast(x.message);b.disabled=false}};
+  const arq=async(acao)=>{try{await api(`/api/estudio/demandas/${id}/arquivos`,{method:'POST',body:{acao,comentario:$('dmArqAj')?.value}});toast(acao==='aprovar'?'Arquivos aprovados: pronto para envio':'Ajuste enviado. A equipe produz uma nova versão.');dmUlt='';demanda(id)}catch(x){toast(x.message)}};
+  if($('dmArqOk'))$('dmArqOk').onclick=()=>arq('aprovar');
+  if($('dmArqAjB'))$('dmArqAjB').onclick=()=>arq('ajustar');
+  if($('dmEnv'))$('dmEnv').onclick=async()=>{try{await api(`/api/estudio/demandas/${id}/entregar`,{method:'POST',body:{obs:$('dmEnvObs')?.value||''}});toast('Envio ao cliente registrado');dmUlt='';demanda(id)}catch(x){toast(x.message)}};
+  document.querySelectorAll('[data-ver]').forEach(b=>b.onclick=()=>{const v=d.versoes.find(x=>x.numero===Number(b.dataset.ver));if(!v?.pecas)return;
+    document.querySelectorAll('[data-ver]').forEach(x=>x.classList.toggle('go',x===b));
+    $('dmVerTit').textContent=`Mostrando a versão ${v.numero}${v.numero===D.versao_atual?' (atual)':''}`;
+    PECAS.montar($('dmPecas'),v.pecas,d.cliente?.nome||'',esc,{audioUrl:v.pecas.narracao?.ok?`/api/estudio/demandas/${id}/narracao?versao=${v.numero}`:null})});
   if($('dmOk'))$('dmOk').onclick=()=>dec('aprovar');
   if($('dmAjB'))$('dmAjB').onclick=()=>dec('ajustar');
   document.querySelectorAll('[data-tdec]').forEach(b=>b.onclick=async()=>{const acao=b.dataset.acao,tid=b.dataset.tdec;b.disabled=true;
@@ -553,8 +597,8 @@ async function projetos(){
   let d;try{d=await api('/api/estudio/projetos')}catch{return}
   $('pjLista').innerHTML=d.projetos.length?d.projetos.map(p=>`<div class="card pj"><div><h3 style="margin:0 0 4px">${esc(p.titulo)}</h3>
     <p class="note" style="margin:0">${esc(p.cliente||'Sem cliente')} · ${hora(p.atualizado_em)}</p>
-    <p style="margin:8px 0 0;font-size:14px">${p.etapa==='producao'?'<span class="vivo">produzindo o material</span>':`${p.artes} arte${p.artes===1?'':'s'}${p.motion?' · motion'+(p.narracao?.ok?' narrado':''):''}`}</p></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn go" href="#demanda-${p.id}">${p.etapa==='producao'?'Acompanhar':'Abrir e baixar'}</a><button type="button" class="btn danger" data-pjdel="${p.id}" data-t="${esc(p.titulo)}">Apagar</button></div></div>`).join('')
+    <p style="margin:8px 0 0;font-size:14px">${p.etapa==='producao'?'<span class="vivo">produzindo os arquivos</span>':`<span class="tag ${p.etapa==='revisao_final'?'warn':''}">${{revisao_final:'aguardando sua revisão final',pronto_envio:'pronto para envio',entregue:'entregue ao cliente'}[p.etapa]||''}</span> ${p.versao?'versão '+p.versao+' · ':''}${p.artes} arte${p.artes===1?'':'s'}${p.motion?' · motion'+(p.narracao?.ok?' narrado':''):''}`}</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn go" href="#demanda-${p.id}">${p.etapa==='producao'?'Acompanhar':p.etapa==='revisao_final'?'Revisar arquivos':'Abrir e baixar'}</a><button type="button" class="btn danger" data-pjdel="${p.id}" data-t="${esc(p.titulo)}">Apagar</button></div></div>`).join('')
     :'<p class="note">Nenhum projeto aprovado ainda. Quando você aprovar uma entrega no Estúdio, o material final aparece aqui.</p>';
   document.querySelectorAll('[data-pjdel]').forEach(b=>b.onclick=()=>apagarDemanda(b.dataset.pjdel,b.dataset.t,projetos));
 }

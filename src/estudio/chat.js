@@ -75,8 +75,8 @@ async function executar(r, ag) {
   if (!d) return `Não encontrei a demanda #${r.demanda_id}.`;
   const instr = String(r.instrucao).trim().slice(0, 1500);
   if (r.acao === 'refazer_material') {
-    if (!['entregue', 'producao'].includes(d.etapa)) return `A #${d.id} ainda não tem material final (etapa: ${d.etapa}). Aprove a entrega primeiro.`;
-    await db('demandas').where({ id: d.id }).update({ ajuste_material: instr, ajuste_por: ag, etapa: 'producao', trabalhando_ate: 0, atualizado_em: db.fn.now() });
+    if (!['revisao_final', 'pronto_envio', 'entregue', 'producao'].includes(d.etapa)) return `A #${d.id} ainda não tem material final (etapa: ${d.etapa}). Aprove a entrega primeiro.`;
+    await db('demandas').where({ id: d.id }).update({ ajuste_material: instr, ajuste_por: ag, etapa: 'producao', pecas_rascunho: null, falhas_voz: 0, trabalhando_ate: 0, atualizado_em: db.fn.now() });
     await db('registros').insert({ demanda_id: d.id, agente: 'ceo', texto: `CEO pediu no chat para refazer o material: ${instr.slice(0, 300)}` });
     return 'acionado';
   }

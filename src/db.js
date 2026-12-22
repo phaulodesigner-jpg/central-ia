@@ -152,9 +152,24 @@ async function migrate() {
     t.timestamp('atualizado_em').defaultTo(db.fn.now());
   });
   if (!(await db.schema.hasColumn('demandas', 'pecas'))) await db.schema.alterTable('demandas', t => { t.text('pecas'); });
+  if (!(await db.schema.hasColumn('demandas', 'pecas_rascunho'))) await db.schema.alterTable('demandas', t => { t.text('pecas_rascunho'); t.integer('falhas_voz').defaultTo(0); });
+  if (!(await db.schema.hasColumn('demandas', 'versao_atual'))) await db.schema.alterTable('demandas', t => { t.integer('versao_atual'); t.timestamp('entregue_em').nullable(); t.string('entregue_por', 190); t.text('entregue_obs'); });
   if (!(await db.schema.hasColumn('demandas', 'ajuste_material'))) await db.schema.alterTable('demandas', t => { t.text('ajuste_material'); t.string('ajuste_por', 40); });
   // Auditoria P0: decisões humanas (parecer ausente, limite de versões, referência sem análise) e simulações isoladas.
   if (!(await db.schema.hasColumn('demandas', 'retomar'))) await db.schema.alterTable('demandas', t => { t.string('retomar', 30); t.string('bloqueio', 500); });
+  await table('versoes', t => {
+    t.increments('id');
+    t.integer('demanda_id').notNullable().index();
+    t.integer('numero').notNullable();
+    t.text('pecas');
+    t.text('motivo');
+    t.text('checklist');
+    t.integer('narracao_id');
+    t.string('status', 20).defaultTo('em_revisao'); // em_revisao, aprovada, substituida
+    t.string('aprovada_por', 190);
+    t.timestamp('aprovada_em').nullable();
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+  });
   await table('anexos', t => {
     t.increments('id');
     t.integer('cliente_id').index();
@@ -191,6 +206,8 @@ async function migrate() {
     t.float('duracao');
     t.timestamp('criado_em').defaultTo(db.fn.now());
   });
+  if (!(await db.schema.hasColumn('anexos', 'papel'))) await db.schema.alterTable('anexos', t => { t.string('papel', 20).defaultTo('apoio'); });
+  if (!(await db.schema.hasColumn('midias', 'versao'))) await db.schema.alterTable('midias', t => { t.integer('versao'); });
   await table('tarefas', t => {
     t.increments('id');
     t.integer('demanda_id').notNullable().index();
