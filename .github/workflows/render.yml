@@ -1,0 +1,51 @@
+name: Motion (Remotion)
+
+# Renderiza os motions aprovados no PhauloDesign Studio IA.
+# Roda sozinho a cada 10 minutos (gratuito em repositório público) e também pode ser acionado pelo painel.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['render/**', '.github/workflows/render.yml']
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PAINEL: https://central-ia-chi.vercel.app
+    steps:
+      - name: Verificar fila
+        id: fila
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=central-ia-render" | python3 -c 'import sys,json;print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$TOKEN"
+          CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X GET -H "Authorization: Bearer $TOKEN" "$PAINEL/api/render/fila")
+          echo "Fila: $CODE"
+          if [ "$CODE" = "200" ]; then echo "tem=1" >> "$GITHUB_OUTPUT"; else echo "tem=0" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.fila.outputs.tem == '1'
+      - uses: actions/setup-node@v4
+        if: steps.fila.outputs.tem == '1'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: render/package-lock.json
+      - name: Instalar
+        if: steps.fila.outputs.tem == '1'
+        working-directory: render
+        run: npm ci --no-audit --no-fund
+      - name: Renderizar
+        if: steps.fila.outputs.tem == '1'
+        working-directory: render
+        run: node rodar.mjs

@@ -1,0 +1,23 @@
+{
+  "name": "central-ia-render",
+  "private": true,
+  "description": "Renderização dos motions do PhauloDesign Studio IA com Remotion",
+  "scripts": {
+    "render": "remotion render src/index.tsx Motion",
+    "studio": "remotion studio src/index.tsx"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.2",
+    "@fontsource/orbitron": "5.3.1",
+    "@remotion/bundler": "^4.0.551",
+    "@remotion/cli": "4.0.551",
+    "@remotion/renderer": "^4.0.551",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.8",
+    "typescript": "5.8.3"
+  }
+}

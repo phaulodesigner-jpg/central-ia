@@ -432,6 +432,7 @@ async function producao(d) {
   await db('versoes').insert({ demanda_id: d.id, numero, pecas: JSON.stringify(pec), motivo, checklist: JSON.stringify(conferir(pec, anterior)), narracao_id: narr?.id || null, status: 'em_revisao' });
   await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(pec), versao_atual: numero, ajuste_material: null, pecas_rascunho: null, falhas_voz: 0 });
   await atualizar(d.id, { etapa: 'revisao_final' });
+  if (pec.vinheta?.cenas?.length) await require('./render').solicitar(d.id, numero).catch(e => console.error('render:', e.message));
   await registrar(d.id, 'gerente_projetos', `Versão ${numero} pronta para a sua revisão final (${motivo.toLowerCase()})`);
   if (d.ajuste_material) {
     await db('chat').insert({ autor: d.ajuste_por || 'diretor_arte', texto: `Pronto: a versão ${numero} da #${d.id} foi produzida com o seu ajuste ("${corte(d.ajuste_material, 160)}"). Ela está aguardando a sua revisão final na página da demanda. Pressione F5 se a página estiver aberta.` });
@@ -526,4 +527,4 @@ async function decidirCeo(demanda_id, acao, comentario, usuario) {
   await evento('estudio', `${usuario} pediu ajustes em: ${d.titulo}`);
 }
 
-module.exports = { trabalhar, decidirCeo, decidirTarefa, liberarSePuder, decidirArquivos, marcarEntregue, migrarVersoes, gerarPecas, gerarNarracao, personaSistema, conferir, ETAPAS_ATIVAS, ETAPAS_MATERIAL };
+module.exports = { registrar, trabalhar, decidirCeo, decidirTarefa, liberarSePuder, decidirArquivos, marcarEntregue, migrarVersoes, gerarPecas, gerarNarracao, personaSistema, conferir, ETAPAS_ATIVAS, ETAPAS_MATERIAL };

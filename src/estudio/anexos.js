@@ -158,4 +158,18 @@ async function pendentes(d) {
   return Number(Object.values(r)[0]) > 0;
 }
 
-module.exports = { criar, salvarNoBanco, bytes, linkTemporario, analisar, liberar, remover, listar, contexto, pendentes, bloqueios, modo, LIMITE_BANCO };
+// Envio e link de arquivos gerados pelo sistema (ex.: MP4 do motion) no mesmo bucket.
+async function urlEnvio(caminho) {
+  if (modo() !== 'storage') throw new Error('Supabase Storage não configurado.');
+  await garantirBucket();
+  const r = await sb(`/object/upload/sign/${BUCKET}/${caminho}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-upsert': 'true' }, body: '{}' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.url) throw new Error(`Supabase Storage: ${j.message || j.error || r.status}`);
+  return `${sbUrl()}/storage/v1${j.url}`;
+}
+async function removerCaminho(caminho) {
+  if (modo() !== 'storage' || !caminho) return;
+  await sb(`/object/${BUCKET}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [caminho] }) }).catch(() => {});
+}
+
+module.exports = { urlEnvio, removerCaminho, criar, salvarNoBanco, bytes, linkTemporario, analisar, liberar, remover, listar, contexto, pendentes, bloqueios, modo, LIMITE_BANCO };

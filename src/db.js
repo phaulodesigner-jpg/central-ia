@@ -157,6 +157,22 @@ async function migrate() {
   if (!(await db.schema.hasColumn('demandas', 'ajuste_material'))) await db.schema.alterTable('demandas', t => { t.text('ajuste_material'); t.string('ajuste_por', 40); });
   // Auditoria P0: decisões humanas (parecer ausente, limite de versões, referência sem análise) e simulações isoladas.
   if (!(await db.schema.hasColumn('demandas', 'retomar'))) await db.schema.alterTable('demandas', t => { t.string('retomar', 30); t.string('bloqueio', 500); });
+  // Motion profissional: cada versão gera um pedido de renderização (Remotion no GitHub Actions).
+  await table('renders', t => {
+    t.increments('id');
+    t.integer('demanda_id').notNullable().index();
+    t.integer('versao');
+    t.string('token', 80).notNullable();
+    t.string('status', 20).notNullable().defaultTo('fila'); // fila | renderizando | pronto | erro
+    t.string('caminho', 300);
+    t.text('erro');
+    t.integer('tentativas').defaultTo(0);
+    t.float('duracao');
+    t.integer('tamanho');
+    t.timestamp('criado_em').defaultTo(db.fn.now());
+    t.timestamp('iniciado_em');
+    t.timestamp('concluido_em');
+  });
   await table('versoes', t => {
     t.increments('id');
     t.integer('demanda_id').notNullable().index();

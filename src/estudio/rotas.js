@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const { waitUntil } = require('@vercel/functions');
 const chat = require('./chat');
+const render = require('./render');
 const anexos = require('./anexos');
 const express = require('express');
 const { db, evento, webhookToken, getConfig, setConfig } = require('../db');
@@ -167,6 +168,8 @@ module.exports = function rotas(app, { auth, h }) {
     await db('tarefas').where({ demanda_id: id }).del();
     await db('registros').where({ demanda_id: id }).del();
     await db('midias').where({ demanda_id: id }).del();
+    for (const r of await db('renders').where({ demanda_id: id })) await anexos.removerCaminho(r.caminho);
+    await db('renders').where({ demanda_id: id }).del();
     await db('aprovacoes').where({ area: 'estudio', status: 'pendente' }).andWhere('payload', 'like', `%"demanda_id":${id}}%`).del();
     await db('demandas').where({ id }).del();
     await evento('estudio', `Demanda apagada: ${d.titulo}`);
@@ -254,6 +257,50 @@ module.exports = function rotas(app, { auth, h }) {
     const r = await chat.enviar(req.body?.texto);
     if (r.pendentes.length) waitUntil(chat.responder(r.pendentes, () => acionar(req)).catch(e => console.error('chat:', e)));
     res.json({ ok: true, id: r.id, respondendo: r.pendentes.map(p => p.ag) });
+  }));
+
+  // ---------- Motion profissional (Remotion no GitHub Actions) ----------
+  // Chamadas do fluxo do GitHub: identificação pelo token OIDC do GitHub e, depois, pelo token do pedido.
+  app.get('/api/render/fila', h(async (req, res) => {
+    if (!(await render.verificarGithub(req))) return res.status(401).json({ erro: 'não autorizado' });
+    res.status((await render.temFila()) ? 200 : 204).end();
+  }));
+  app.post('/api/render/proximo', h(async (req, res) => {
+    if (!(await render.verificarGithub(req))) return res.status(401).json({ erro: 'não autorizado' });
+    const r = await render.proximo().catch(e => ({ falha: e.message }));
+    if (!r) return res.status(204).end();
+    if (r.falha) return res.status(500).json({ erro: r.falha });
+    res.json({ id: r.id, token: r.token, demanda_id: r.demanda_id, versao: r.versao, props: r.props });
+  }));
+  app.get('/api/render/:id/narracao', h(async (req, res) => {
+    const r = await render.porToken(req.params.id, req.query.t);
+    if (!r) return res.status(401).end();
+    const m = await render.narracao(r);
+    if (!m) return res.status(404).end();
+    res.set('Content-Type', m.mime || 'audio/wav').send(Buffer.from(m.dados, 'base64'));
+  }));
+  app.post('/api/render/:id/envio', h(async (req, res) => {
+    const r = await render.porToken(req.params.id, req.query.t);
+    if (!r || r.status !== 'renderizando') return res.status(401).end();
+    res.json({ url: await anexos.urlEnvio(render.caminhoDe(r)) });
+  }));
+  app.post('/api/render/:id/concluir', h(async (req, res) => {
+    const r = await render.porToken(req.params.id, req.query.t);
+    if (!r || r.status !== 'renderizando') return res.status(401).end();
+    const b = req.body || {};
+    await render.concluir(r, { ok: !!b.ok, erro: b.erro, duracao: Number(b.duracao) || null, tamanho: Number(b.tamanho) || null });
+    if (b.ok) await require('./motor').registrar(r.demanda_id, 'motion', `Renderizou o motion profissional da versão ${r.versao || 1} (MP4 1080×1920)`);
+    res.json({ ok: true });
+  }));
+  // Painel: situação do MP4 e novo pedido.
+  app.get('/api/estudio/demandas/:id/render', auth, h(async (req, res) => {
+    res.json({ render: await render.situacao(Number(req.params.id), Number(req.query.versao) || null) });
+  }));
+  app.post('/api/estudio/demandas/:id/render', auth, h(async (req, res) => {
+    const d = await db('demandas').where({ id: Number(req.params.id) }).first();
+    if (!d?.versao_atual) return res.status(409).json({ erro: 'Esta demanda ainda não tem uma versão do material.' });
+    const id = await render.solicitar(d.id, d.versao_atual);
+    res.json({ ok: true, id, render: await render.situacao(d.id, d.versao_atual) });
   }));
 
   // Narração do motion (WAV).

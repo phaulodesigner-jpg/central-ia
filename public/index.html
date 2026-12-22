@@ -437,6 +437,25 @@ $('fDem').addEventListener('submit',async e=>{e.preventDefault();$('dErr').textC
   catch(x){$('dErr').textContent=x.message}$('dBtn').disabled=false});
 
 // Arquivos finais: versão, revisão final com checklist, inventário do pacote, durações e histórico de versões.
+// Motion profissional: renderizado com Remotion no GitHub Actions; o painel acompanha a fila.
+let renderTimer=null;
+async function renderStatus(id,versao){
+  clearTimeout(renderTimer);
+  const box=$('dmRender'); if(!box)return;
+  let r=null; try{r=(await api(`/api/estudio/demandas/${id}/render?versao=${versao||''}`)).render}catch{}
+  if(!$('dmRender'))return;
+  const mb=n=>n?(n/1048576).toFixed(1).replace('.',',')+' MB':'';
+  const seg=n=>n?n.toFixed(1).replace('.',',')+' s':'';
+  let html='<b>Motion profissional (MP4)</b>';
+  if(!r)html+=`<p class="note" style="margin:4px 0 8px">Renderização em Remotion: animação refinada, transições, legenda sincronizada e narração, em 1080×1920.</p><button class="btn sm" id="dmRenderPedir">Renderizar MP4 profissional</button>`;
+  else if(r.status==='pronto')html+=`<p class="note" style="margin:4px 0 8px">Pronto · ${seg(r.duracao)} · ${mb(r.tamanho)} · 1080×1920, 30 qps, com narração.</p><div style="display:flex;gap:8px;flex-wrap:wrap">${r.link?`<a class="btn go" href="${r.link}" target="_blank" rel="noopener" download>Baixar MP4 profissional</a><button class="btn sm" id="dmRenderVer">▶ Assistir</button>`:''}<button class="btn sm" id="dmRenderPedir">Renderizar de novo</button></div><div id="dmRenderPlayer"></div>`;
+  else if(r.status==='erro')html+=`<p class="coment" style="margin:4px 0 8px">A renderização falhou: ${esc((r.erro||'').split('\n')[0].slice(0,220))}</p><button class="btn sm" id="dmRenderPedir">Tentar de novo</button>`;
+  else html+=`<p class="note" style="margin:4px 0 0"><span class="vivo"></span> ${r.status==='renderizando'?'Renderizando no servidor (leva de 3 a 6 minutos)…':`Na fila${r.na_frente?` (${r.na_frente} na frente)`:''}. O servidor de renderização verifica a fila a cada 10 minutos.`}</p>`;
+  box.innerHTML=html;
+  if($('dmRenderPedir'))$('dmRenderPedir').onclick=async()=>{$('dmRenderPedir').disabled=true;try{await api(`/api/estudio/demandas/${id}/render`,{method:'POST'});toast('Motion profissional enviado para renderização.');renderStatus(id,versao)}catch(x){toast(x.message);$('dmRenderPedir').disabled=false}};
+  if($('dmRenderVer'))$('dmRenderVer').onclick=()=>{$('dmRenderPlayer').innerHTML=`<video src="${r.link}" controls autoplay playsinline style="width:100%;max-width:360px;border-radius:12px;margin-top:10px;background:#000"></video>`};
+  if(r&&(r.status==='fila'||r.status==='renderizando'))renderTimer=setTimeout(()=>renderStatus(id,versao),20000);
+}
 function materialHtml(d){
   const D=d.demanda,P=D.pecas,V=d.versoes||[],atual=V.find(v=>v.numero===D.versao_atual)||V[0];
   const nArtes=P.artes.reduce((n,a)=>n+a.slides.length,0);
@@ -462,6 +481,7 @@ function materialHtml(d){
    <div class="tk" style="margin-bottom:12px"><b>O que você vai baixar (versão ${D.versao_atual||1})</b>
      <ul style="margin:6px 0 0;padding-left:18px;font-size:14px"><li><b>Pacote ZIP</b>: ${nArtes} arte${nArtes===1?'':'s'} em PNG (${fmts||'—'})${narr?`, narração em WAV (${String(narr).replace('.',',')} s)`:''} e textos aprovados (textos.md).</li>
      ${P.vinheta.cenas.length?`<li><b>Vídeo do motion</b>: baixado <b>separadamente</b>, no botão do motion, em 1080×1920 (9:16), 30 quadros por segundo. ${dur?`Duração do vídeo: ${dur.toFixed(1).replace('.',',')} s`:''}${narr?` · narração: ${String(narr).replace('.',',')} s (o vídeo termina depois da última fala)`:P.narracao?.intencional?' · sem narração (intencional)':''}.</li>`:''}</ul></div>
+   ${P.vinheta.cenas.length?`<div class="tk" id="dmRender" style="margin-bottom:12px"><b>Motion profissional (MP4)</b><p class="note" style="margin:4px 0 0">Verificando…</p></div>`:''}
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn go" id="dmZip">Baixar pacote ZIP</button></div>
    ${V.length>1?`<p class="note" id="dmVerTit" style="margin:0 0 6px">Mostrando a versão ${D.versao_atual} (atual)</p>`:'<p id="dmVerTit" hidden></p>'}
    <div id="dmPecas"><p class="note">Desenhando as peças…</p></div>
@@ -520,6 +540,7 @@ async function demanda(id){
   if($('dmVoz'))$('dmVoz').onclick=async()=>{$('dmVoz').disabled=true;$('dmVoz').textContent='Gravando a narração…';await gerarVoz();dmUlt='';demanda(id)};
   if($('dmApagar'))$('dmApagar').onclick=()=>apagarDemanda(D.id,D.titulo,()=>{location.hash='estudio'});
   if($('dmRefs'))Refs($('dmRefs'),{titulo:'Referências desta demanda'}).definir({demanda_id:D.id});
+  if($('dmRender'))renderStatus(id,D.versao_atual);
   if($('dmRefazer'))$('dmRefazer').onclick=async()=>{const b=$('dmRefazer');b.disabled=true;try{await api(`/api/estudio/demandas/${id}/pecas`,{method:'POST',body:{motivo:$('dmRefMot')?.value||''}});toast('Nova versão em produção. A versão atual fica guardada.');dmUlt='';demanda(id)}catch(x){toast(x.message);b.disabled=false}};
   const arq=async(acao)=>{try{await api(`/api/estudio/demandas/${id}/arquivos`,{method:'POST',body:{acao,comentario:$('dmArqAj')?.value}});toast(acao==='aprovar'?'Arquivos aprovados: pronto para envio':'Ajuste enviado. A equipe produz uma nova versão.');dmUlt='';demanda(id)}catch(x){toast(x.message)}};
   if($('dmArqOk'))$('dmArqOk').onclick=()=>arq('aprovar');
