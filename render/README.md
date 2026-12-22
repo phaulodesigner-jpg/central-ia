@@ -8,3 +8,5 @@ Renderiza os motions aprovados no PhauloDesign Studio IA em MP4 1080×1920, 30 q
 - Opcional: com `GITHUB_TOKEN` (fine-grained, Actions: leitura e escrita, só este repositório) na Vercel, o painel aciona o fluxo na hora.
 
 Prévia local: `npm run studio`.
+
+Observação: o GitHub pode atrasar execuções agendadas em alguns minutos nos horários de pico. Um push na pasta `render/` também aciona o fluxo.
