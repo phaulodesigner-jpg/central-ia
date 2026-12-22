@@ -162,6 +162,7 @@ async function migrate() {
     t.increments('id');
     t.integer('demanda_id').notNullable().index();
     t.integer('versao');
+    t.integer('motion').defaultTo(0);
     t.string('token', 80).notNullable();
     t.string('status', 20).notNullable().defaultTo('fila'); // fila | renderizando | pronto | erro
     t.string('caminho', 300);
@@ -173,6 +174,7 @@ async function migrate() {
     t.timestamp('iniciado_em');
     t.timestamp('concluido_em');
   });
+  if (!(await db.schema.hasColumn('renders', 'motion'))) await db.schema.alterTable('renders', t => { t.integer('motion').defaultTo(0); });
   await table('versoes', t => {
     t.increments('id');
     t.integer('demanda_id').notNullable().index();

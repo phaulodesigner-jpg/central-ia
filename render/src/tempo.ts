@@ -10,6 +10,15 @@ export function calcularTempos(p: MotionProps): Tempos {
   const audio = p.audio && p.audioDuracao && p.audioDuracao > 1 ? p.audioDuracao : 0;
   let dur: number[];
   let finalDur: number;
+  if (audio && p.marcas && p.marcas.length === cenas.length + 1) {
+    // Cenas cortadas nas pausas da voz: cada cena começa exatamente quando a sua fala começa.
+    const m = p.marcas;
+    const inicio = m.slice(0, cenas.length).map((t, i) => (i === 0 ? 0 : t));
+    const durs = inicio.map((t, i) => Math.max(0.8, m[i + 1] - t));
+    const fi = m[cenas.length];
+    const fd = Math.max(2.4, audio - fi + 1.6);
+    return { inicio, dur: durs, finalInicio: fi, finalDur: fd, total: fi + fd };
+  }
   if (audio) {
     const pesos = cenas.map(c => Math.max(8, (c.narracao || c.texto || '').length));
     const pf = Math.max(6, (p.narracao_final || p.cta || '').length);

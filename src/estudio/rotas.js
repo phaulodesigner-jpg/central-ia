@@ -294,13 +294,17 @@ module.exports = function rotas(app, { auth, h }) {
   }));
   // Painel: situação do MP4 e novo pedido.
   app.get('/api/estudio/demandas/:id/render', auth, h(async (req, res) => {
-    res.json({ render: await render.situacao(Number(req.params.id), Number(req.query.versao) || null) });
+    res.json({ renders: await render.situacao(Number(req.params.id), Number(req.query.versao) || null) });
   }));
   app.post('/api/estudio/demandas/:id/render', auth, h(async (req, res) => {
     const d = await db('demandas').where({ id: Number(req.params.id) }).first();
     if (!d?.versao_atual) return res.status(409).json({ erro: 'Esta demanda ainda não tem uma versão do material.' });
-    const id = await render.solicitar(d.id, d.versao_atual);
-    res.json({ ok: true, id, render: await render.situacao(d.id, d.versao_atual) });
+    const v = await db('versoes').where({ demanda_id: d.id, numero: d.versao_atual }).first();
+    const pec = v?.pecas ? JSON.parse(v.pecas) : d.pecas ? JSON.parse(d.pecas) : null;
+    const n = require('./motions').motionsDe(pec).length;
+    if (!n) return res.status(409).json({ erro: 'Esta versão não tem motion.' });
+    const id = await render.solicitar(d.id, d.versao_atual, n);
+    res.json({ ok: true, id, renders: await render.situacao(d.id, d.versao_atual) });
   }));
 
   // Narração do motion (WAV).
@@ -321,9 +325,15 @@ module.exports = function rotas(app, { auth, h }) {
     if (!d?.pecas) return res.status(409).json({ erro: 'Gere as peças antes da narração.' });
     const pec = JSON.parse(d.pecas);
     try {
-      const n = await motor.gerarNarracao(d, pec, d.versao_atual || null);
-      pec.narracao = n ? { ok: true, duracao: Math.round(n.duracao * 10) / 10 } : { ok: false, erro: 'sem roteiro para narrar' };
-      if (n && d.versao_atual) await db('versoes').where({ demanda_id: d.id, numero: d.versao_atual }).update({ narracao_id: n.id, pecas: JSON.stringify(pec) });
+      const ns = await motor.gerarNarracao(d, pec, d.versao_atual || null);
+      if (ns?.length) {
+        pec.narracoes = ns.map(n => n && { id: n.id, duracao: Math.round(n.duracao * 10) / 10, marcas: n.marcas || null });
+        pec.narracao = { ok: true, duracao: pec.narracoes[0]?.duracao || 0 };
+      } else pec.narracao = { ok: false, erro: 'sem roteiro para narrar' };
+      if (ns?.length && d.versao_atual) {
+        await db('versoes').where({ demanda_id: d.id, numero: d.versao_atual }).update({ narracao_id: ns[0]?.id || null, pecas: JSON.stringify(pec) });
+        await render.solicitar(d.id, d.versao_atual, ns.length);
+      }
     } catch (e) { pec.narracao = { ok: false, erro: e.message }; }
     await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(pec) });
     if (!pec.narracao.ok) return res.status(502).json({ erro: pec.narracao.erro });

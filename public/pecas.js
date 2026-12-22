@@ -253,14 +253,14 @@
     await fontesProntas;
     const P = pecas.paleta, estilo = pecas.estilo;
     const nomeCli = cliente || '';
+    // O motion oficial é o MP4 renderizado em Remotion (com a narração embutida); aqui ficam só as artes estáticas.
+    if (!pecas.artes?.length) { el.innerHTML = ''; return; }
     el.innerHTML = `<div class="pc-acoes"><button class="btn go" data-pc-todas>Baixar todas as artes (PNG)</button></div>
       <div class="pc-grade">${pecas.artes.map((a, ai) => a.slides.map((s, si) => `
         <figure class="pc"><canvas data-a="${ai}" data-s="${si}"></canvas>
         <figcaption><span>${esc(a.nome)}${a.slides.length > 1 ? ` · slide ${si + 1}/${a.slides.length}` : ''} <small>${a.formato}</small></span>
         <button class="btn sm2" data-png="${ai}-${si}">PNG</button></figcaption></figure>`).join('')).join('')}
-      ${pecas.vinheta.cenas.length ? `<figure class="pc pc-v"><canvas data-vinheta></canvas>
-        <figcaption><span>Motion <small data-vinfo>carregando…</small></span>
-        <span style="display:flex;gap:6px"><button class="btn sm2" data-play>▶ Assistir</button><button class="btn sm2 go" data-video>Baixar vídeo</button></span></figcaption></figure>` : ''}</div>`;
+</div>`;
     el.querySelectorAll('canvas[data-a]').forEach(cv => {
       const a = pecas.artes[+cv.dataset.a]; desenharArte(cv, a, a.slides[+cv.dataset.s], +cv.dataset.s, a.slides.length, P, estilo, nomeCli);
     });
@@ -274,8 +274,6 @@
       for (let ai = 0; ai < pecas.artes.length; ai++) for (let si = 0; si < pecas.artes[ai].slides.length; si++) { await png(ai, si); await new Promise(r => setTimeout(r, 350)); }
     };
 
-    const cvV = el.querySelector('canvas[data-vinheta]');
-    if (cvV) await ligarVinheta(cvV, el, pecas, nomeCli, opts);
   }
 
   // Motion: prévia em loop, assistir com narração e baixar o vídeo (com a narração, quando houver).
@@ -345,7 +343,9 @@
     return new Blob([...partes, ...central, new Uint8Array(fim.buffer)], { type: 'application/zip' });
   }
 
-  // Pacote do projeto: artes em PNG, narração e textos aprovados.
+  const motionsDe = p => Array.isArray(p?.motions) ? p.motions.filter(m => m?.cenas?.length) : p?.vinheta?.cenas?.length ? [{ titulo: 'Motion', ...p.vinheta }] : [];
+
+  // Pacote do projeto: artes em PNG, vídeos MP4 e textos aprovados.
   async function pacote(det, opts = {}) {
     await fontesProntas;
     const D = det.demanda, pecas = D.pecas, cli = det.cliente?.nome || '';
@@ -355,13 +355,16 @@
       const b = await new Promise(ok => cv.toBlob(ok, 'image/png'));
       arqs.push({ nome: `artes/${slug(a.nome)}${a.slides.length > 1 ? '-' + (si + 1) : ''}.png`, dados: new Uint8Array(await b.arrayBuffer()) });
     }
-    if (opts.audioUrl) { try { const r = await fetch(opts.audioUrl, { credentials: 'same-origin' }); if (r.ok) arqs.push({ nome: 'narracao.wav', dados: new Uint8Array(await r.arrayBuffer()) }); } catch {} }
+    // Vídeos: os MP4 renderizados (a narração já vai dentro de cada vídeo; nenhum áudio solto no pacote).
+    for (const m of opts.mp4s || []) {
+      try { const r = await fetch(m.url); if (r.ok) arqs.push({ nome: `motions/${m.nome}.mp4`, dados: new Uint8Array(await r.arrayBuffer()) }); } catch {}
+    }
     const txt = [`# ${D.titulo}`, cli ? `Cliente: ${cli}` : '', '', D.conceito ? `## Conceito criativo\n\n${D.conceito}` : '',
       ...det.tarefas.filter(t => t.saida).map(t => `## ${opts.nomeAg ? opts.nomeAg(t.agente) : t.agente}\n\n${t.saida}`),
-      pecas?.vinheta?.cenas?.length ? `## Roteiro do motion (narração)\n\n${pecas.vinheta.cenas.map((c, i) => `${i + 1}. ${c.texto}${c.narracao ? `\n   Voz: ${c.narracao}` : ''}`).join('\n')}${pecas.vinheta.narracao_final ? `\nFinal: ${pecas.vinheta.narracao_final}` : ''}` : ''].filter(Boolean).join('\n\n');
+      ...motionsDe(pecas).map((m, k) => `## Roteiro: ${m.titulo || `Motion ${k + 1}`}\n\n${m.cenas.map((c, i) => `${i + 1}. ${c.texto}${c.narracao ? `\n   Voz: ${c.narracao}` : ''}`).join('\n')}${m.narracao_final ? `\nFinal: ${m.narracao_final}` : ''}`)].filter(Boolean).join('\n\n');
     arqs.push({ nome: 'textos.md', dados: enc.encode(txt) });
     baixar(zip(arqs), `${slug(cli || 'cliente')}-${slug(D.titulo)}.zip`);
   }
 
-  window.PECAS = { montar, desenharArte, quadroVinheta, duracaoVinheta, pararAnimacoes, baixar, slug, zip, pacote };
+  window.PECAS = { motionsDe, montar, desenharArte, quadroVinheta, duracaoVinheta, pararAnimacoes, baixar, slug, zip, pacote };
 })();

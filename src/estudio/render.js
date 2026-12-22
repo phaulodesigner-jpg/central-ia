@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const { db } = require('../db');
 const anexos = require('./anexos');
+const { motionsDe } = require('./motions');
 
 const EMISSOR = 'https://token.actions.githubusercontent.com';
 const AUDIENCIA = 'central-ia-render';
@@ -45,13 +46,16 @@ async function verificarGithub(req) {
 }
 
 // ---------- Fila ----------
-async function solicitar(demanda_id, versao) {
-  // Um pedido por versão: um pedido anterior ainda na fila para a mesma demanda é substituído.
+async function solicitar(demanda_id, versao, quantos = 1) {
+  // Um pedido por motion da versão: pedidos anteriores ainda na fila para a mesma demanda são substituídos.
   await db('renders').where({ demanda_id }).whereIn('status', ['fila']).update({ status: 'erro', erro: 'substituído por uma versão mais nova', concluido_em: agora() });
-  const ins = await db('renders').insert({ demanda_id, versao: versao || null, token: crypto.randomBytes(24).toString('hex'), status: 'fila' }).returning('id');
-  const id = idDe(ins);
+  const ids = [];
+  for (let i = 0; i < Math.max(1, quantos); i++) {
+    const ins = await db('renders').insert({ demanda_id, versao: versao || null, motion: i, token: crypto.randomBytes(24).toString('hex'), status: 'fila' }).returning('id');
+    ids.push(idDe(ins));
+  }
   despachar().catch(() => {});
-  return id;
+  return ids[0];
 }
 
 // Opcional: com GITHUB_TOKEN na Vercel o fluxo começa na hora; sem ele, o agendamento do GitHub pega o pedido em até ~10 min.
@@ -94,19 +98,23 @@ async function pecasDa(r) {
 
 async function props(r) {
   const { d, v, pec } = await pecasDa(r);
-  if (!pec?.vinheta?.cenas?.length) throw new Error('esta versão não tem motion');
+  const i = r.motion || 0;
+  const m = motionsDe(pec)[i];
+  if (!m) throw new Error('esta versão não tem esse motion');
   const cli = d?.cliente_id ? await db('clientes').where({ id: d.cliente_id }).first() : null;
-  const narr = v?.narracao_id ? await db('midias').where({ id: v.narracao_id }).first() : null;
+  const n = pec.narracoes?.[i] || (i === 0 && v?.narracao_id ? { id: v.narracao_id, duracao: pec.narracao?.duracao } : null);
+  const narr = n?.id ? await db('midias').where({ id: n.id }).select('id', 'duracao').first() : null;
   return {
     cliente: cli?.nome || 'PhauloDesign Studio IA',
-    titulo: d?.titulo || '',
+    titulo: m.titulo || d?.titulo || '',
     paleta: pec.paleta,
     estilo: pec.estilo || '',
-    cenas: pec.vinheta.cenas.map(c => ({ texto: c.texto, narracao: c.narracao || '' })),
-    cta: pec.vinheta.cta || '',
-    narracao_final: pec.vinheta.narracao_final || '',
+    cenas: m.cenas.map(c => ({ texto: c.texto, narracao: c.narracao || '' })),
+    cta: m.cta || '',
+    narracao_final: m.narracao_final || '',
     temNarracao: !!narr,
-    audioDuracao: narr?.duracao || pec.narracao?.duracao || null,
+    audioDuracao: narr?.duracao || n?.duracao || null,
+    marcas: narr && Array.isArray(n?.marcas) && n.marcas.length === m.cenas.length + 1 ? n.marcas : null,
     logo: null,
   };
 }
@@ -118,15 +126,17 @@ async function porToken(id, token) {
 }
 
 async function narracao(r) {
-  const { v } = await pecasDa(r);
-  return v?.narracao_id ? db('midias').where({ id: v.narracao_id }).first() : null;
+  const { v, pec } = await pecasDa(r);
+  const i = r.motion || 0;
+  const id = pec?.narracoes?.[i]?.id || (i === 0 ? v?.narracao_id : null);
+  return id ? db('midias').where({ id }).first() : null;
 }
 
-const caminhoDe = r => `renders/demanda-${r.demanda_id}/v${r.versao || 0}-${r.id}.mp4`;
+const caminhoDe = r => `renders/demanda-${r.demanda_id}/v${r.versao || 0}-m${(r.motion || 0) + 1}-${r.id}.mp4`;
 
 async function concluir(r, { ok, erro, duracao, tamanho }) {
   if (ok) {
-    const anterior = await db('renders').where({ demanda_id: r.demanda_id, versao: r.versao, status: 'pronto' }).whereNot({ id: r.id });
+    const anterior = await db('renders').where({ demanda_id: r.demanda_id, versao: r.versao, motion: r.motion || 0, status: 'pronto' }).whereNot({ id: r.id });
     for (const a of anterior) await anexos.removerCaminho(a.caminho);
     await db('renders').whereIn('id', anterior.map(a => a.id)).update({ status: 'erro', erro: 'substituído', caminho: null });
     await db('renders').where({ id: r.id }).update({ status: 'pronto', caminho: caminhoDe(r), duracao: duracao || null, tamanho: tamanho || null, erro: null, concluido_em: agora() });
@@ -136,16 +146,21 @@ async function concluir(r, { ok, erro, duracao, tamanho }) {
   }
 }
 
+// Situação do último pedido de cada motion da versão.
 async function situacao(demanda_id, versao) {
   const q = db('renders').where({ demanda_id }).orderBy('id', 'desc');
   if (versao) q.where({ versao });
-  const r = await q.first();
-  if (!r) return null;
-  const out = { id: r.id, versao: r.versao, status: r.status, erro: r.status === 'erro' ? r.erro : null, duracao: r.duracao, tamanho: r.tamanho, criado_em: r.criado_em, concluido_em: r.concluido_em };
-  if (r.status === 'pronto' && r.caminho) out.link = await anexos.linkTemporario({ caminho: r.caminho });
-  const naFrente = r.status === 'fila' ? await db('renders').where({ status: 'fila' }).where('id', '<', r.id).count({ n: '*' }).first() : null;
-  if (naFrente) out.na_frente = Number(naFrente.n) || 0;
-  return out;
+  const todos = await q;
+  const porMotion = new Map();
+  for (const r of todos) if (!porMotion.has(r.motion || 0)) porMotion.set(r.motion || 0, r);
+  const lista = [];
+  for (const [motion, r] of [...porMotion.entries()].sort((a, b) => a[0] - b[0])) {
+    const out = { id: r.id, motion, versao: r.versao, status: r.status, erro: r.status === 'erro' ? r.erro : null, duracao: r.duracao, tamanho: r.tamanho, criado_em: r.criado_em, concluido_em: r.concluido_em };
+    if (r.status === 'pronto' && r.caminho) out.link = await anexos.linkTemporario({ caminho: r.caminho });
+    if (r.status === 'fila') out.na_frente = Number((await db('renders').where({ status: 'fila' }).where('id', '<', r.id).count({ n: '*' }).first())?.n) || 0;
+    lista.push(out);
+  }
+  return lista;
 }
 
 module.exports = { temFila, verificarGithub, solicitar, despachar, proximo, porToken, narracao, caminhoDe, concluir, situacao, props };

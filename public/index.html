@@ -437,24 +437,31 @@ $('fDem').addEventListener('submit',async e=>{e.preventDefault();$('dErr').textC
   catch(x){$('dErr').textContent=x.message}$('dBtn').disabled=false});
 
 // Arquivos finais: versão, revisão final com checklist, inventário do pacote, durações e histórico de versões.
-// Motion profissional: renderizado com Remotion no GitHub Actions; o painel acompanha a fila.
-let renderTimer=null;
-async function renderStatus(id,versao){
+// Motions: MP4 renderizados com Remotion no GitHub Actions (narração embutida); o painel acompanha a fila.
+let renderTimer=null,renderLinks=[];
+async function renderStatus(id,versao,P){
   clearTimeout(renderTimer);
   const box=$('dmRender'); if(!box)return;
-  let r=null; try{r=(await api(`/api/estudio/demandas/${id}/render?versao=${versao||''}`)).render}catch{}
+  let rs=[]; try{rs=(await api(`/api/estudio/demandas/${id}/render?versao=${versao||''}`)).renders||[]}catch{}
   if(!$('dmRender'))return;
+  const ms=PECAS.motionsDe(P);
   const mb=n=>n?(n/1048576).toFixed(1).replace('.',',')+' MB':'';
   const seg=n=>n?n.toFixed(1).replace('.',',')+' s':'';
-  let html='<b>Motion profissional (MP4)</b>';
-  if(!r)html+=`<p class="note" style="margin:4px 0 8px">Renderização em Remotion: animação refinada, transições, legenda sincronizada e narração, em 1080×1920.</p><button class="btn sm" id="dmRenderPedir">Renderizar MP4 profissional</button>`;
-  else if(r.status==='pronto')html+=`<p class="note" style="margin:4px 0 8px">Pronto · ${seg(r.duracao)} · ${mb(r.tamanho)} · 1080×1920, 30 qps, com narração.</p><div style="display:flex;gap:8px;flex-wrap:wrap">${r.link?`<a class="btn go" href="${r.link}" target="_blank" rel="noopener" download>Baixar MP4 profissional</a><button class="btn sm" id="dmRenderVer">▶ Assistir</button>`:''}<button class="btn sm" id="dmRenderPedir">Renderizar de novo</button></div><div id="dmRenderPlayer"></div>`;
-  else if(r.status==='erro')html+=`<p class="coment" style="margin:4px 0 8px">A renderização falhou: ${esc((r.erro||'').split('\n')[0].slice(0,220))}</p><button class="btn sm" id="dmRenderPedir">Tentar de novo</button>`;
-  else html+=`<p class="note" style="margin:4px 0 0"><span class="vivo"></span> ${r.status==='renderizando'?'Renderizando no servidor (leva de 3 a 6 minutos)…':`Na fila${r.na_frente?` (${r.na_frente} na frente)`:''}. O servidor de renderização verifica a fila a cada 10 minutos.`}</p>`;
-  box.innerHTML=html;
-  if($('dmRenderPedir'))$('dmRenderPedir').onclick=async()=>{$('dmRenderPedir').disabled=true;try{await api(`/api/estudio/demandas/${id}/render`,{method:'POST'});toast('Motion profissional enviado para renderização.');renderStatus(id,versao)}catch(x){toast(x.message);$('dmRenderPedir').disabled=false}};
-  if($('dmRenderVer'))$('dmRenderVer').onclick=()=>{$('dmRenderPlayer').innerHTML=`<video src="${r.link}" controls autoplay playsinline style="width:100%;max-width:360px;border-radius:12px;margin-top:10px;background:#000"></video>`};
-  if(r&&(r.status==='fila'||r.status==='renderizando'))renderTimer=setTimeout(()=>renderStatus(id,versao),20000);
+  renderLinks=[];
+  const cards=ms.map((m,i)=>{
+    const r=rs.find(x=>x.motion===i);
+    const nome=esc(m.titulo||`Motion ${i+1}`);
+    let corpo='';
+    if(!r)corpo=`<p class="note">Ainda não renderizado.</p>`;
+    else if(r.status==='pronto'&&r.link){renderLinks.push({nome:PECAS.slug(m.titulo||`motion-${i+1}`),url:r.link});corpo=`<video src="${r.link}" controls playsinline preload="metadata" style="width:100%;border-radius:10px;background:#000;aspect-ratio:9/16"></video><p class="note" style="margin:6px 0">${seg(r.duracao)} · ${mb(r.tamanho)} · 1080×1920 · narração embutida</p><a class="btn go sm" href="${r.link}" target="_blank" rel="noopener" download>Baixar MP4</a>`}
+    else if(r.status==='erro')corpo=`<p class="coment">A renderização falhou: ${esc((r.erro||'').split('\n')[0].slice(0,200))}</p>`;
+    else corpo=`<div style="aspect-ratio:9/16;border-radius:10px;background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;text-align:center;padding:16px"><p class="note"><span class="vivo"></span> ${r.status==='renderizando'?'Renderizando no servidor (3 a 6 min)…':`Na fila${r.na_frente?` (${r.na_frente} na frente)`:''}. O servidor verifica a fila a cada 10 minutos.`}</p></div>`;
+    return `<figure class="pc" style="margin:0"><figcaption style="display:block;margin-bottom:8px"><b>${nome}</b>${m.duracao_alvo?` <small class="note">até ${m.duracao_alvo} s</small>`:''}</figcaption>${corpo}</figure>`;
+  }).join('');
+  const algumErro=rs.some(r=>r.status==='erro'),nada=!rs.length,pend=rs.some(r=>r.status==='fila'||r.status==='renderizando');
+  box.innerHTML=`<b>${ms.length===1?'Motion':'Motions'} (${ms.length}) · MP4 com narração</b><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,260px));gap:14px;margin-top:10px">${cards}</div>${nada||algumErro||!pend?`<button class="btn sm" id="dmRenderPedir" style="margin-top:10px">${nada?'Renderizar MP4':algumErro?'Tentar de novo':'Renderizar de novo'}</button>`:''}`;
+  if($('dmRenderPedir'))$('dmRenderPedir').onclick=async()=>{$('dmRenderPedir').disabled=true;try{await api(`/api/estudio/demandas/${id}/render`,{method:'POST'});toast('Motions enviados para renderização.');renderStatus(id,versao,P)}catch(x){toast(x.message);$('dmRenderPedir').disabled=false}};
+  if(pend)renderTimer=setTimeout(()=>renderStatus(id,versao,P),20000);
 }
 function materialHtml(d){
   const D=d.demanda,P=D.pecas,V=d.versoes||[],atual=V.find(v=>v.numero===D.versao_atual)||V[0];
@@ -462,7 +469,7 @@ function materialHtml(d){
   const dims={feed:'1080×1350',story:'1080×1920',quadrado:'1080×1080'};
   const fmts=[...new Set(P.artes.map(a=>dims[a.formato]))].join(', ');
   const narr=P.narracao?.ok?P.narracao.duracao:null;
-  const dur=window.PECAS&&P.vinheta.cenas.length?PECAS.duracaoVinheta({...P.vinheta,_audio:narr||0,_t:null}):null;
+  const MS=window.PECAS?PECAS.motionsDe(P):[];
   const ic={ok:'✓',erro:'✗',manual:'◷'},cor={ok:'var(--ac)',erro:'#ff7a90',manual:'#f5b942'};
   const lista=(atual?.checklist||[]);
   const grupos=[...new Set(lista.map(i=>i.grupo))];
@@ -479,9 +486,9 @@ function materialHtml(d){
    ${D.etapa==='entregue'?`<p class="note" style="margin:0 0 12px">Entregue ao cliente${D.entregue_em?' em '+hora(D.entregue_em):''}${D.entregue_por?' por '+esc(D.entregue_por):''}${D.entregue_obs?' · '+esc(D.entregue_obs):''}.</p>`:''}
    ${P.narracao&&!P.narracao.ok&&!P.narracao.intencional?`<p class="coment">Narração não gerada: ${esc(P.narracao.erro||'')} <button class="btn sm2" id="dmVoz">Gerar narração</button></p>`:''}
    <div class="tk" style="margin-bottom:12px"><b>O que você vai baixar (versão ${D.versao_atual||1})</b>
-     <ul style="margin:6px 0 0;padding-left:18px;font-size:14px"><li><b>Pacote ZIP</b>: ${nArtes} arte${nArtes===1?'':'s'} em PNG (${fmts||'—'})${narr?`, narração em WAV (${String(narr).replace('.',',')} s)`:''} e textos aprovados (textos.md).</li>
-     ${P.vinheta.cenas.length?`<li><b>Vídeo do motion</b>: baixado <b>separadamente</b>, no botão do motion, em 1080×1920 (9:16), 30 quadros por segundo. ${dur?`Duração do vídeo: ${dur.toFixed(1).replace('.',',')} s`:''}${narr?` · narração: ${String(narr).replace('.',',')} s (o vídeo termina depois da última fala)`:P.narracao?.intencional?' · sem narração (intencional)':''}.</li>`:''}</ul></div>
-   ${P.vinheta.cenas.length?`<div class="tk" id="dmRender" style="margin-bottom:12px"><b>Motion profissional (MP4)</b><p class="note" style="margin:4px 0 0">Verificando…</p></div>`:''}
+     <ul style="margin:6px 0 0;padding-left:18px;font-size:14px"><li><b>Pacote ZIP</b>: ${[MS.length?`${MS.length} vídeo${MS.length===1?'':'s'} MP4 (1080×1920, narração embutida)`:'',nArtes?`${nArtes} arte${nArtes===1?'':'s'} em PNG (${fmts})`:'','textos aprovados (textos.md)'].filter(Boolean).join(', ')}. Nenhum áudio solto: a narração vai dentro de cada vídeo.</li>
+     ${MS.length?`<li>Conteúdo desta versão: <b>${MS.length} motion${MS.length===1?'':'s'}</b>${nArtes?` e <b>${nArtes} arte${nArtes===1?'':'s'}</b>`:', sem artes estáticas'}${MS.map((m,i)=>`<br>· ${esc(m.titulo||`Motion ${i+1}`)}${P.narracoes?.[i]?` — narração de ${String(P.narracoes[i].duracao).replace('.',',')} s`:''}${m.duracao_alvo?` (pedido: até ${m.duracao_alvo} s)`:''}`).join('')}</li>`:''}</ul></div>
+   ${MS.length?`<div class="tk" id="dmRender" style="margin-bottom:12px"><b>Motions</b><p class="note" style="margin:4px 0 0">Verificando…</p></div>`:''}
    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn go" id="dmZip">Baixar pacote ZIP</button></div>
    ${V.length>1?`<p class="note" id="dmVerTit" style="margin:0 0 6px">Mostrando a versão ${D.versao_atual} (atual)</p>`:'<p id="dmVerTit" hidden></p>'}
    <div id="dmPecas"><p class="note">Desenhando as peças…</p></div>
@@ -535,12 +542,12 @@ async function demanda(id){
   const dec=async(acao)=>{try{await api(`/api/estudio/demandas/${id}/decidir`,{method:'POST',body:{acao,comentario:$('dmAj')?.value}});toast(acao==='aprovar'?'Entrega aprovada':'Ajustes enviados para a equipe');dmUlt='';demanda(id)}catch(x){toast(x.message)}};
   const audioUrl=D.pecas?.narracao?.ok?`/api/estudio/demandas/${id}/narracao?versao=${D.versao_atual||''}&d=${encodeURIComponent(D.pecas.narracao.duracao)}`:null;
   if(D.pecas&&$('dmPecas')&&window.PECAS)PECAS.montar($('dmPecas'),D.pecas,d.cliente?.nome||'',esc,{audioUrl});
-  if($('dmZip'))$('dmZip').onclick=async()=>{const b=$('dmZip');b.disabled=true;b.textContent='Preparando o pacote…';try{await PECAS.pacote(d,{audioUrl,nomeAg})}finally{b.disabled=false;b.textContent='Baixar pacote ZIP'}};
+  if($('dmZip'))$('dmZip').onclick=async()=>{const b=$('dmZip');b.disabled=true;b.textContent='Preparando o pacote…';try{await PECAS.pacote(d,{mp4s:renderLinks,nomeAg})}finally{b.disabled=false;b.textContent='Baixar pacote ZIP'}};
   const gerarVoz=async()=>{try{await api(`/api/estudio/demandas/${id}/narracao`,{method:'POST'});toast('Narração pronta')}catch(x){toast(x.message)}};
   if($('dmVoz'))$('dmVoz').onclick=async()=>{$('dmVoz').disabled=true;$('dmVoz').textContent='Gravando a narração…';await gerarVoz();dmUlt='';demanda(id)};
   if($('dmApagar'))$('dmApagar').onclick=()=>apagarDemanda(D.id,D.titulo,()=>{location.hash='estudio'});
   if($('dmRefs'))Refs($('dmRefs'),{titulo:'Referências desta demanda'}).definir({demanda_id:D.id});
-  if($('dmRender'))renderStatus(id,D.versao_atual);
+  if($('dmRender'))renderStatus(id,D.versao_atual,D.pecas);
   if($('dmRefazer'))$('dmRefazer').onclick=async()=>{const b=$('dmRefazer');b.disabled=true;try{await api(`/api/estudio/demandas/${id}/pecas`,{method:'POST',body:{motivo:$('dmRefMot')?.value||''}});toast('Nova versão em produção. A versão atual fica guardada.');dmUlt='';demanda(id)}catch(x){toast(x.message);b.disabled=false}};
   const arq=async(acao)=>{try{await api(`/api/estudio/demandas/${id}/arquivos`,{method:'POST',body:{acao,comentario:$('dmArqAj')?.value}});toast(acao==='aprovar'?'Arquivos aprovados: pronto para envio':'Ajuste enviado. A equipe produz uma nova versão.');dmUlt='';demanda(id)}catch(x){toast(x.message)}};
   if($('dmArqOk'))$('dmArqOk').onclick=()=>arq('aprovar');
@@ -549,7 +556,7 @@ async function demanda(id){
   document.querySelectorAll('[data-ver]').forEach(b=>b.onclick=()=>{const v=d.versoes.find(x=>x.numero===Number(b.dataset.ver));if(!v?.pecas)return;
     document.querySelectorAll('[data-ver]').forEach(x=>x.classList.toggle('go',x===b));
     $('dmVerTit').textContent=`Mostrando a versão ${v.numero}${v.numero===D.versao_atual?' (atual)':''}`;
-    PECAS.montar($('dmPecas'),v.pecas,d.cliente?.nome||'',esc,{audioUrl:v.pecas.narracao?.ok?`/api/estudio/demandas/${id}/narracao?versao=${v.numero}`:null})});
+    PECAS.montar($('dmPecas'),v.pecas,d.cliente?.nome||'',esc,{});renderStatus(id,v.numero,v.pecas)});
   if($('dmOk'))$('dmOk').onclick=()=>dec('aprovar');
   if($('dmAjB'))$('dmAjB').onclick=()=>dec('ajustar');
   document.querySelectorAll('[data-tdec]').forEach(b=>b.onclick=async()=>{const acao=b.dataset.acao,tid=b.dataset.tdec;b.disabled=true;

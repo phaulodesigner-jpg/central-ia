@@ -10,6 +10,8 @@ export type MotionProps = {
   narracao_final: string;
   audio: string | null;
   audioDuracao: number | null;
+  // Início (s) de cada cena e da fala final, achado nas pausas reais da voz.
+  marcas?: number[] | null;
   logo: string | null;
 };
 

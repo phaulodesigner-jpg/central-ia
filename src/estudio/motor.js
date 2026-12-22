@@ -4,6 +4,7 @@ const { db, evento } = require('../db');
 const { POR_ID, EXECUCAO, ESTRATEGIA, REVISOR_DO_SETOR } = require('./agentes');
 const { chamar } = require('./ia');
 const voz = require('../voz');
+const { motionsDe, textoMotion, pesosMotion } = require('./motions');
 const anexos = require('./anexos');
 
 const ETAPAS_ATIVAS = ['planejamento', 'estrategia', 'conceito', 'execucao', 'revisao', 'auditoria', 'producao'];
@@ -283,12 +284,12 @@ async function liberarParaCeo(d, a, rodada) {
 const VISUAIS = new Set(['designer', 'editor_imagem', 'motion', 'social_media', 'editor_video', 'diretor_audiovisual', 'roteirista', 'diretor_arte', 'branding']);
 const HEX = { type: 'string', description: 'cor em hexadecimal, ex.: #1EC87A' };
 const SCHEMA_PECAS = {
-  type: 'object', additionalProperties: false, required: ['paleta', 'estilo', 'artes', 'vinheta'],
+  type: 'object', additionalProperties: false, required: ['paleta', 'estilo', 'artes', 'motions'],
   properties: {
     paleta: { type: 'object', additionalProperties: false, required: ['fundo', 'superficie', 'destaque', 'texto', 'texto_suave'],
       properties: { fundo: HEX, superficie: HEX, destaque: HEX, texto: HEX, texto_suave: HEX } },
     estilo: { type: 'string', enum: ['minimalista', 'impacto', 'elegante', 'vibrante'] },
-    artes: { type: 'array', description: 'De 1 a 6 peças estáticas prontas para publicar.', items: {
+    artes: { type: 'array', description: 'Peças estáticas (posts, carrosséis, stories) SOMENTE se o briefing pedir; lista vazia se o briefing pedir só vídeo/motion. No máximo 6.', items: {
       type: 'object', additionalProperties: false, required: ['nome', 'formato', 'slides', 'cta'],
       properties: {
         nome: { type: 'string', description: 'ex.: Post 1 — Lançamento' },
@@ -302,15 +303,17 @@ const SCHEMA_PECAS = {
           } } },
         cta: { type: 'string', description: 'chamada para ação curta, até 30 caracteres; pode ser vazio' },
       } } },
-    vinheta: { type: 'object', additionalProperties: false, required: ['cenas', 'cta', 'narracao_final'],
-      description: 'Motion vertical narrado, de 15 a 40 segundos, com 3 a 6 cenas, baseado no roteiro aprovado. Sempre preencha: todo projeto recebe um vídeo curto.',
+    motions: { type: 'array', description: 'Vídeos em motion narrados, verticais 9:16. EXATAMENTE a quantidade de motions/vídeos/reels pedida no briefing; lista vazia se o briefing não pedir vídeo.', items: {
+      type: 'object', additionalProperties: false, required: ['titulo', 'duracao_alvo', 'cenas', 'cta', 'narracao_final'],
       properties: {
-        cenas: { type: 'array', items: { type: 'object', additionalProperties: false,
+        titulo: { type: 'string', description: 'nome curto do motion, ex.: Motion 1 — Retenção' },
+        duracao_alvo: { type: 'number', description: 'duração em segundos: respeite o limite do briefing (ex.: "até 45 s" = no máximo 45); sem limite no briefing, 30' },
+        cenas: { type: 'array', description: '3 a 7 cenas', items: { type: 'object', additionalProperties: false,
           required: ['texto', 'subtexto', 'narracao'],
           properties: { texto: { type: 'string', description: 'texto grande na tela, até 40 caracteres: palavras retiradas LITERALMENTE da narração desta cena, sem inventar outra frase' }, subtexto: { type: 'string', description: 'deixe vazio: a narração aparece como legenda automaticamente' }, narracao: { type: 'string', description: 'o que a voz fala nesta cena: 1 ou 2 frases curtas e naturais, em português do Brasil' } } } },
         cta: { type: 'string', description: 'texto final na tela, até 30 caracteres' },
         narracao_final: { type: 'string', description: 'frase final da voz com a chamada para ação' },
-      } },
+      } } },
   },
 };
 
@@ -333,7 +336,7 @@ async function gerarPecas(d, anterior = null) {
   const ag = POR_ID.diretor_arte;
   const p = await chamar({
     system: personaSistema(ag) + '\nAgora você finaliza as peças: transforma o trabalho aprovado em artes prontas que serão desenhadas automaticamente em modelos tipográficos (sem fotos). Use as cores da marca do cliente; garanta contraste alto entre texto e fundo.',
-    user: `${await contexto(d)}\n\nCONCEITO APROVADO:\n${corte(d.conceito, 4000)}\n\nENTREGAS APROVADAS:\n${ts.map(t => `=== ${POR_ID[t.agente].nome}\n${corte(t.saida, 3500)}`).join('\n\n')}\n\nMonte as peças finais exatamente com os textos aprovados (posts, carrosséis, stories pedidos no briefing). Monte também o motion narrado: use o roteiro aprovado, se houver; senão, crie um a partir do conceito e das copies. Regra do motion: o texto na tela de cada cena deve ser um trecho literal do que a voz fala nessa cena; a narração inteira aparece como legenda.${d.ajuste_material ? `\n\nPEDIDO DE AJUSTE DO CEO NO MATERIAL FINAL (prioridade máxima, corrija exatamente isto):\n${d.ajuste_material}` : ''}${anterior && d.ajuste_material ? `\n\nVERSÃO ANTERIOR (base obrigatória). Ajuste pontual: altere SOMENTE o que o pedido acima exige e copie todo o resto exatamente igual (mesmos textos, cenas, narração, cores, estilo e ordem). Não reescreva o que não foi pedido.\n${JSON.stringify({ paleta: anterior.paleta, estilo: anterior.estilo, artes: anterior.artes, vinheta: anterior.vinheta })}` : ''}`,
+    user: `${await contexto(d)}\n\nCONCEITO APROVADO:\n${corte(d.conceito, 4000)}\n\nENTREGAS APROVADAS:\n${ts.map(t => `=== ${POR_ID[t.agente].nome}\n${corte(t.saida, 3500)}`).join('\n\n')}\n\nMonte SOMENTE o que o briefing pede, na quantidade pedida: se pedir 2 motions, entregue exatamente 2 motions e nenhuma arte estática; artes estáticas só se o briefing pedir posts, carrosséis ou stories. Respeite a duração máxima pedida para cada motion (a narração precisa caber: cerca de 2,4 palavras por segundo, contando a frase final). Cada motion usa o roteiro aprovado correspondente; se não houver, crie a partir do conceito e das copies. Nunca cite números ou estatísticas que não estejam com fonte nas entregas aprovadas. Regra do motion: o texto na tela de cada cena deve ser um trecho literal do que a voz fala nessa cena; a narração inteira aparece como legenda.${d.ajuste_material ? `\n\nPEDIDO DE AJUSTE DO CEO NO MATERIAL FINAL (prioridade máxima, corrija exatamente isto):\n${d.ajuste_material}` : ''}${anterior && d.ajuste_material ? `\n\nVERSÃO ANTERIOR (base obrigatória). Ajuste pontual: altere SOMENTE o que o pedido acima exige e copie todo o resto exatamente igual (mesmos textos, cenas, narração, cores, estilo e ordem). Não reescreva o que não foi pedido.\n${JSON.stringify({ paleta: anterior.paleta, estilo: anterior.estilo, artes: anterior.artes, motions: motionsDe(anterior) })}` : ''}`,
     schema: SCHEMA_PECAS, effort: 'medium', max_tokens: 6000,
   });
   const pal = p.paleta || {};
@@ -344,30 +347,45 @@ async function gerarPecas(d, anterior = null) {
       nome: corte(a.nome, 60), formato: ['feed', 'story', 'quadrado'].includes(a.formato) ? a.formato : 'feed', cta: corte(a.cta, 30),
       slides: (a.slides || []).slice(0, 8).map(s => ({ chamada: corte(s.chamada, 70), texto: corte(s.texto, 180), destaque: corte(s.destaque, 40) })).filter(s => s.chamada),
     })).filter(a => a.slides.length),
-    vinheta: { cenas: (p.vinheta?.cenas || []).slice(0, 6).map(c => ({ texto: textoDaNarracao(c.texto, c.narracao), subtexto: '', narracao: corte(c.narracao, 260) })).filter(c => c.texto), cta: corte(p.vinheta?.cta, 30), narracao_final: corte(p.vinheta?.narracao_final, 200) },
+    motions: (p.motions || []).slice(0, 4).map((m, i) => ({
+      titulo: corte(m.titulo, 60) || `Motion ${i + 1}`,
+      duracao_alvo: Math.max(10, Math.min(60, Number(m.duracao_alvo) || 30)),
+      cenas: (m.cenas || []).slice(0, 7).map(c => ({ texto: textoDaNarracao(c.texto, c.narracao), subtexto: '', narracao: corte(c.narracao, 260) })).filter(c => c.texto),
+      cta: corte(m.cta, 30), narracao_final: corte(m.narracao_final, 200),
+    })).filter(m => m.cenas.length),
   };
+  // Compatibilidade com telas antigas: o primeiro motion também fica em `vinheta`.
+  limpo.vinheta = limpo.motions[0] ? { cenas: limpo.motions[0].cenas, cta: limpo.motions[0].cta, narracao_final: limpo.motions[0].narracao_final } : { cenas: [], cta: '', narracao_final: '' };
   await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(limpo) });
   const nArtes = limpo.artes.reduce((n, a) => n + a.slides.length, 0);
-  await registrar(d.id, 'diretor_arte', `Finalizou ${nArtes} arte(s)${limpo.vinheta.cenas.length ? ' e a vinheta animada' : ''}`);
+  await registrar(d.id, 'diretor_arte', `Finalizou ${[nArtes ? `${nArtes} arte(s)` : '', limpo.motions.length ? `${limpo.motions.length} motion(s)` : ''].filter(Boolean).join(' e ') || 'as peças'}`);
   return limpo;
 }
 
-// Narração do motion com a voz do Google; o vídeo é montado no painel sincronizado com ela.
-const textoNarracao = pec => [...(pec?.vinheta?.cenas || []).map(c => c.narracao), pec?.vinheta?.narracao_final].filter(Boolean).join('\n\n');
+// Narração de cada motion com a voz do Google. As cenas são cortadas nas pausas reais da voz,
+// para a legenda e o texto na tela baterem com a fala.
+const textoNarracao = pec => motionsDe(pec).map(textoMotion).join('\n\n');
 
-// Grava a narração de uma versão. Se o texto falado não mudou, reaproveita a gravação anterior (mesma voz e tempo).
+// Grava a narração de cada motion de uma versão. Se o texto de um motion não mudou, reaproveita a gravação anterior.
 async function gerarNarracao(d, pec, versao = null, anterior = null) {
-  const texto = textoNarracao(pec);
-  if (!texto) return null;
-  if (anterior?.narracao_id && textoNarracao(anterior.pecas) === texto) {
-    const m = await db('midias').where({ id: anterior.narracao_id }).first();
-    if (m) { pec.narracao_reaproveitada = anterior.numero; return { duracao: m.duracao, id: m.id }; }
+  const ms = motionsDe(pec);
+  if (!ms.length) return null;
+  const antigas = anterior ? (anterior.pecas?.narracoes || (anterior.narracao_id ? [{ id: anterior.narracao_id }] : [])) : [];
+  const antMs = anterior ? motionsDe(anterior.pecas) : [];
+  const out = [];
+  for (let i = 0; i < ms.length; i++) {
+    const texto = textoMotion(ms[i]);
+    if (!texto) { out.push(null); continue; }
+    if (antigas[i]?.id && antMs[i] && textoMotion(antMs[i]) === texto) {
+      const m = await db('midias').where({ id: antigas[i].id }).first();
+      if (m) { const wav = Buffer.from(m.dados, 'base64'); out.push({ id: m.id, duracao: m.duracao, marcas: voz.marcasPorPausa(wav, pesosMotion(ms[i])), reaproveitada: anterior.numero }); continue; }
+    }
+    const wav = await voz.falar(texto);
+    const duracao = voz.duracaoWav(wav);
+    const ins = await db('midias').insert({ demanda_id: d.id, tipo: 'narracao', mime: 'audio/wav', dados: wav.toString('base64'), duracao, versao }).returning('id');
+    out.push({ id: typeof ins[0] === 'object' ? ins[0].id : ins[0], duracao, marcas: voz.marcasPorPausa(wav, pesosMotion(ms[i])) });
   }
-  const wav = await voz.falar(texto);
-  const duracao = voz.duracaoWav(wav);
-  if (!versao) await db('midias').where({ demanda_id: d.id, tipo: 'narracao' }).whereNull('versao').del();
-  const ins = await db('midias').insert({ demanda_id: d.id, tipo: 'narracao', mime: 'audio/wav', dados: wav.toString('base64'), duracao, versao }).returning('id');
-  return { duracao, id: typeof ins[0] === 'object' ? ins[0].id : ins[0] };
+  return out;
 }
 
 // Conferência automática do arquivo; o que o sistema não consegue ver ou ouvir fica como revisão manual.
@@ -378,21 +396,35 @@ function contraste(a, b) {
 function conferir(pec, anterior) {
   const itens = [];
   const add = (grupo, nome, ok, detalhe) => itens.push({ grupo, nome, status: ok === null ? 'manual' : ok ? 'ok' : 'erro', detalhe });
-  const cenas = pec.vinheta?.cenas || [];
+  const ms = motionsDe(pec);
   const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 2);
-  const fieis = cenas.filter(c => { const f = new Set(norm(c.narracao)), w = norm(c.texto); return !w.length || w.filter(x => f.has(x)).length / w.length >= 0.6; }).length;
-  add('Motion design', 'Texto na tela igual à fala de cada cena', fieis === cenas.length, `${fieis} de ${cenas.length} cenas`);
-  add('Motion design', 'Legenda com a narração completa', cenas.every(c => c.narracao), cenas.every(c => c.narracao) ? 'todas as cenas têm legenda' : 'há cena sem fala');
-  const ct = contraste(pec.paleta.texto, pec.paleta.fundo);
-  add('Motion design', 'Contraste do texto com o fundo', ct >= 4.5, `${ct.toFixed(1)}:1 (mínimo 4,5:1)`);
-  if (pec.narracao?.intencional) add('Edição e som', 'Narração', true, 'vídeo sem voz: o roteiro aprovado não tem fala (ausência intencional)');
-  else add('Edição e som', 'Narração gravada', !!pec.narracao?.ok, pec.narracao?.ok ? `${pec.narracao.duracao} s${pec.narracao_reaproveitada ? ` (mesma gravação da versão ${pec.narracao_reaproveitada})` : ''}` : (pec.narracao?.erro || 'sem narração'));
-  if (!pec.narracao?.intencional) add('Edição e som', 'Vídeo termina depois da última fala', !!pec.narracao?.ok, pec.narracao?.ok ? 'o tempo das cenas é calculado a partir da duração da voz, com 1 s de folga no final' : 'sem narração para sincronizar');
-  add('Exportação', 'Formato 1080×1920 (9:16), 30 quadros por segundo', true, 'definido pelo gerador do motion');
+  ms.forEach((m, i) => {
+    const g = ms.length > 1 ? `Motion ${i + 1}: ${m.titulo || ''}`.trim() : 'Motion';
+    const fieis = m.cenas.filter(c => { const f = new Set(norm(c.narracao)), w = norm(c.texto); return !w.length || w.filter(x => f.has(x)).length / w.length >= 0.6; }).length;
+    add(g, 'Texto na tela igual à fala de cada cena', fieis === m.cenas.length, `${fieis} de ${m.cenas.length} cenas`);
+    add(g, 'Legenda com a narração completa', m.cenas.every(c => c.narracao), m.cenas.every(c => c.narracao) ? 'todas as cenas têm legenda' : 'há cena sem fala');
+    const n = pec.narracoes?.[i];
+    if (pec.narracao?.intencional) add(g, 'Narração', true, 'sem voz: o roteiro aprovado não tem fala (ausência intencional)');
+    else {
+      add(g, 'Narração gravada', !!n, n ? `${n.duracao} s${n.reaproveitada ? ` (mesma gravação da versão ${n.reaproveitada})` : ''}` : (pec.narracao?.erro || 'sem narração'));
+      if (n) {
+        const alvo = m.duracao_alvo || 0;
+        const total = n.duracao + 1.6;
+        if (alvo) add(g, 'Duração dentro do pedido', total <= alvo + 2, `${total.toFixed(1).replace('.', ',')} s (pedido: até ${alvo} s)`);
+        add(g, 'Cenas cortadas nas pausas da voz', n.marcas ? true : null, n.marcas ? 'cada cena começa na pausa real da fala' : 'pausas não encontradas: tempo proporcional ao texto');
+      }
+    }
+  });
+  if (ms.length) {
+    const ct = contraste(pec.paleta.texto, pec.paleta.fundo);
+    add('Visual', 'Contraste do texto com o fundo', ct >= 4.5, `${ct.toFixed(1)}:1 (mínimo 4,5:1)`);
+    add('Exportação', 'MP4 1080×1920 (9:16), 30 qps, com a narração embutida', null, 'renderizado em Remotion no servidor; confira em "Motion profissional (MP4)"');
+  }
   const nArtes = (pec.artes || []).reduce((n, a) => n + a.slides.length, 0);
-  add('Exportação', 'Artes geradas', nArtes > 0, `${nArtes} arquivo(s) PNG`);
-  if (anterior) add('Versões', 'Comparação com a versão anterior', null, 'use "Comparar" para ver lado a lado');
-  add('Revisão final', 'Assistir ao vídeo inteiro e ouvir a narração até o fim', null, 'Revisão manual pendente: o sistema não assiste nem ouve o arquivo');
+  if (nArtes) add('Exportação', 'Artes geradas', true, `${nArtes} arquivo(s) PNG`);
+  add('Escopo', 'Entregas conforme o briefing', null, `${ms.length} motion(s)${nArtes ? ` e ${nArtes} arte(s)` : ', nenhuma arte estática'}: confira se é o que foi pedido`);
+  if (anterior) add('Versões', 'Comparação com a versão anterior', null, 'use "Ver" nas versões para comparar');
+  add('Revisão final', 'Assistir aos vídeos inteiros e ouvir a narração até o fim', null, 'Revisão manual pendente: o sistema não assiste nem ouve o arquivo');
   return itens;
 }
 
@@ -407,12 +439,12 @@ async function producao(d) {
     pec = await gerarPecas(d, anterior);
     await db('demandas').where({ id: d.id }).update({ pecas_rascunho: JSON.stringify(pec) });
   }
-  let narr = null;
+  let narrs = null;
   const precisaVoz = !!textoNarracao(pec);
   if (precisaVoz) {
     try {
-      narr = await gerarNarracao(d, pec, numero, anterior);
-      if (!narr) throw new Error('a narração voltou vazia');
+      narrs = await gerarNarracao(d, pec, numero, anterior);
+      if (!narrs || narrs.some((n, i) => !n && textoMotion(motionsDe(pec)[i]))) throw new Error('a narração voltou vazia');
     } catch (e) {
       // Vídeo narrado nunca fica pronto sem voz: tenta de novo mais tarde e, depois de 3 falhas, para e avisa.
       const falhas = (d.falhas_voz || 0) + 1;
@@ -424,15 +456,18 @@ async function producao(d) {
       d._adiar = true; d._adiarMs = 120000;
       return;
     }
-    pec.narracao = { ok: true, duracao: Math.round(narr.duracao * 10) / 10 };
-    if (!pec.narracao_reaproveitada) await registrar(d.id, 'diretor_audiovisual', `Gravou a narração da versão ${numero} (${Math.round(narr.duracao)} s) e sincronizou o motion`);
-  } else pec.narracao = { ok: false, intencional: true, erro: 'Vídeo sem narração: o roteiro aprovado não tem fala.' };
+    pec.narracoes = narrs.map(n => n && { id: n.id, duracao: Math.round(n.duracao * 10) / 10, marcas: n.marcas || null, reaproveitada: n.reaproveitada || null });
+    pec.narracao = { ok: true, duracao: pec.narracoes[0]?.duracao || 0 };
+    const novas = narrs.filter(n => n && !n.reaproveitada);
+    if (novas.length) await registrar(d.id, 'diretor_audiovisual', `Gravou ${novas.length === 1 ? 'a narração' : `${novas.length} narrações`} da versão ${numero} (${novas.map(n => Math.round(n.duracao) + ' s').join(', ')}) e cortou as cenas nas pausas da voz`);
+  } else if (motionsDe(pec).length) pec.narracao = { ok: false, intencional: true, erro: 'Vídeo sem narração: o roteiro aprovado não tem fala.' };
+  else pec.narracao = null;
   const motivo = d.ajuste_material ? `Ajuste pedido: ${corte(d.ajuste_material, 400)}` : ult ? 'Nova produção' : 'Primeira versão após a aprovação do plano';
   await db('versoes').where({ demanda_id: d.id, status: 'em_revisao' }).update({ status: 'substituida' });
-  await db('versoes').insert({ demanda_id: d.id, numero, pecas: JSON.stringify(pec), motivo, checklist: JSON.stringify(conferir(pec, anterior)), narracao_id: narr?.id || null, status: 'em_revisao' });
+  await db('versoes').insert({ demanda_id: d.id, numero, pecas: JSON.stringify(pec), motivo, checklist: JSON.stringify(conferir(pec, anterior)), narracao_id: narrs?.[0]?.id || null, status: 'em_revisao' });
   await db('demandas').where({ id: d.id }).update({ pecas: JSON.stringify(pec), versao_atual: numero, ajuste_material: null, pecas_rascunho: null, falhas_voz: 0 });
   await atualizar(d.id, { etapa: 'revisao_final' });
-  if (pec.vinheta?.cenas?.length) await require('./render').solicitar(d.id, numero).catch(e => console.error('render:', e.message));
+  if (motionsDe(pec).length) await require('./render').solicitar(d.id, numero, motionsDe(pec).length).catch(e => console.error('render:', e.message));
   await registrar(d.id, 'gerente_projetos', `Versão ${numero} pronta para a sua revisão final (${motivo.toLowerCase()})`);
   if (d.ajuste_material) {
     await db('chat').insert({ autor: d.ajuste_por || 'diretor_arte', texto: `Pronto: a versão ${numero} da #${d.id} foi produzida com o seu ajuste ("${corte(d.ajuste_material, 160)}"). Ela está aguardando a sua revisão final na página da demanda. Pressione F5 se a página estiver aberta.` });

@@ -70,7 +70,8 @@ async function falar(texto, { voz = process.env.GEMINI_VOZ || 'Kore', estilo = '
     // 2) Forma antiga
     try {
       const j = await pedir(`${BASE}/models/${encodeURIComponent(model)}:generateContent`, {
-        contents: [{ role: 'user', parts: [{ text: `Narre com tom ${estilo}:\n${texto}` }] }],
+        // Só o texto falado vai para a voz: uma instrução de tom aqui era lida em voz alta no início do áudio.
+        contents: [{ role: 'user', parts: [{ text: texto }] }],
         generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voz } } } },
       });
       const a = acharAudio(j);
@@ -81,3 +82,57 @@ async function falar(texto, { voz = process.env.GEMINI_VOZ || 'Kore', estilo = '
 }
 
 module.exports = { falar, configurada, duracaoWav, wavDePcm };
+
+// Encontra o início de cada trecho falado pelas pausas reais da voz.
+// `pesos` = tamanho do texto de cada trecho (cenas + final). Devolve o segundo em que cada trecho começa.
+function marcasPorPausa(wav, pesos) {
+  const n = pesos.length;
+  if (n <= 1) return [0];
+  let off = 12, taxa = 24000, canais = 1, bits = 16, dados = null;
+  while (off + 8 <= wav.length) {
+    const id = wav.toString('ascii', off, off + 4), tam = wav.readUInt32LE(off + 4);
+    if (id === 'fmt ') { canais = wav.readUInt16LE(off + 10); taxa = wav.readUInt32LE(off + 12); bits = wav.readUInt16LE(off + 22); }
+    if (id === 'data') { dados = wav.subarray(off + 8, Math.min(wav.length, off + 8 + tam)); break; }
+    off += 8 + tam + (tam % 2);
+  }
+  if (!dados || bits !== 16) return null;
+  const passo = Math.round(taxa * 0.02) * canais, nq = Math.floor(dados.length / 2 / passo);
+  const rms = new Float64Array(nq);
+  for (let q = 0; q < nq; q++) {
+    let s = 0;
+    for (let i = 0; i < passo; i++) { const v = dados.readInt16LE((q * passo + i) * 2); s += v * v; }
+    rms[q] = Math.sqrt(s / passo);
+  }
+  const ord = Array.from(rms).sort((a, b) => a - b);
+  const limiar = Math.max(120, ord[Math.floor(ord.length * 0.95)] * 0.06);
+  const fala = Array.from(rms, v => v > limiar);
+  const ini = fala.indexOf(true), fim = fala.lastIndexOf(true);
+  if (ini < 0) return null;
+  // Pausas internas de pelo menos 160 ms: candidatas a fronteira entre trechos.
+  const pausas = [];
+  for (let q = ini; q <= fim; q++) {
+    if (fala[q]) continue;
+    let r = q; while (r <= fim && !fala[r]) r++;
+    if ((r - q) * 0.02 >= 0.16) pausas.push({ t: r * 0.02 - 0.06, dur: (r - q) * 0.02 });
+    q = r;
+  }
+  const t0 = ini * 0.02, t1 = (fim + 1) * 0.02, soma = pesos.reduce((a, b) => a + b, 0);
+  const marcas = [0];
+  let acc = 0, usada = -1;
+  for (let k = 1; k < n; k++) {
+    acc += pesos[k - 1];
+    const esperado = t0 + (t1 - t0) * (acc / soma);
+    const janela = (t1 - t0) * 0.18;
+    let melhor = null;
+    pausas.forEach((p, i) => {
+      if (i <= usada || Math.abs(p.t - esperado) > janela) return;
+      const nota = Math.abs(p.t - esperado) - p.dur * 1.5; // prefere pausas longas e próximas do esperado
+      if (!melhor || nota < melhor.nota) melhor = { i, t: p.t, nota };
+    });
+    if (melhor) usada = melhor.i;
+    marcas.push(Math.max(marcas[k - 1] + 0.8, melhor ? melhor.t : esperado));
+  }
+  return marcas.map(t => Math.round(t * 100) / 100);
+}
+
+module.exports.marcasPorPausa = marcasPorPausa;
