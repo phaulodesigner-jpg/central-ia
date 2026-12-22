@@ -55,6 +55,7 @@ function extrairMensagens(body) {
 }
 
 async function enviarTexto(telefone, texto) {
+  if (String(telefone).startsWith('teste-')) throw new Error('Envio bloqueado: conversa de teste.');
   if (!configurado()) return { simulado: true };
   const d = destino();
   const r = await fetch(d.url, {

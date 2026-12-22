@@ -153,6 +153,8 @@ async function migrate() {
   });
   if (!(await db.schema.hasColumn('demandas', 'pecas'))) await db.schema.alterTable('demandas', t => { t.text('pecas'); });
   if (!(await db.schema.hasColumn('demandas', 'ajuste_material'))) await db.schema.alterTable('demandas', t => { t.text('ajuste_material'); t.string('ajuste_por', 40); });
+  // Auditoria P0: decisões humanas (parecer ausente, limite de versões, referência sem análise) e simulações isoladas.
+  if (!(await db.schema.hasColumn('demandas', 'retomar'))) await db.schema.alterTable('demandas', t => { t.string('retomar', 30); t.string('bloqueio', 500); });
   await table('anexos', t => {
     t.increments('id');
     t.integer('cliente_id').index();
@@ -167,6 +169,11 @@ async function migrate() {
     t.text('dados'); // só sem Supabase Storage (base64)
     t.timestamp('criado_em').defaultTo(db.fn.now());
   });
+  if (!(await db.schema.hasColumn('anexos', 'liberado'))) await db.schema.alterTable('anexos', t => { t.boolean('liberado').defaultTo(false); t.string('uri_ia', 300); });
+  if (!(await db.schema.hasColumn('leads', 'teste'))) {
+    await db.schema.alterTable('leads', t => { t.boolean('teste').defaultTo(false); });
+    await db('leads').where('telefone', 'like', 'teste-%').update({ teste: true });
+  }
   await table('chat', t => {
     t.increments('id');
     t.string('autor', 40).notNullable(); // ceo ou id do agente

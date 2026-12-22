@@ -113,15 +113,18 @@ function inicioHoje() {
 app.get('/api/resumo', auth, h(async (_req, res) => {
   const hoje = inicioHoje();
   const n = async q => Number(Object.values((await q.count('* as n').first()) || { n: 0 })[0] || 0);
-  const tempos = await db('mensagens').where('autor', 'ia').andWhere('criado_em', '>=', hoje).avg('tempo_ms as t').first();
+  // Indicadores só com leads reais: simulações do "Testar SDR" ficam de fora.
+  const reais = () => db('leads').where(q => q.whereNull('teste').orWhere('teste', false));
+  const idsReais = reais().select('id');
+  const tempos = await db('mensagens').where('autor', 'ia').andWhere('criado_em', '>=', hoje).whereIn('lead_id', idsReais.clone()).avg('tempo_ms as t').first();
   res.json({
     kpis: {
-      leads_hoje: await n(db('leads').where('criado_em', '>=', hoje)),
-      respondidas_hoje: await n(db('mensagens').where({ autor: 'ia' }).andWhere('criado_em', '>=', hoje)),
-      qualificados: await n(db('leads').whereIn('etapa', ['Qualificado', 'Reunião marcada'])),
-      reunioes: await n(db('reunioes').where({ status: 'marcada' }).andWhere('inicio', '>=', new Date().toISOString().slice(0, 10))),
+      leads_hoje: await n(reais().andWhere('criado_em', '>=', hoje)),
+      respondidas_hoje: await n(db('mensagens').where({ autor: 'ia' }).andWhere('criado_em', '>=', hoje).whereIn('lead_id', idsReais.clone())),
+      qualificados: await n(reais().whereIn('etapa', ['Qualificado', 'Reunião marcada'])),
+      reunioes: await n(db('reunioes').where({ status: 'marcada' }).andWhere('inicio', '>=', new Date().toISOString().slice(0, 10)).whereIn('lead_id', idsReais.clone())),
       tempo_medio_s: tempos?.t ? Math.round(Number(tempos.t) / 100) / 10 : null,
-      leads_total: await n(db('leads')),
+      leads_total: await n(reais()),
     },
     agentes: await db('agentes').orderBy('id'),
     aprovacoes: await db('aprovacoes').where({ status: 'pendente' }).orderBy('id', 'desc'),
@@ -137,6 +140,7 @@ app.get('/api/resumo', auth, h(async (_req, res) => {
 app.get('/api/leads', auth, h(async (req, res) => {
   const q = String(req.query.q || '').trim();
   let s = db('leads').orderBy('atualizado_em', 'desc').limit(200);
+  if (req.query.testes !== '1') s = s.where(w => w.whereNull('teste').orWhere('teste', false));
   if (q) s = s.where(b => b.where('nome', 'like', `%${q}%`).orWhere('empresa', 'like', `%${q}%`).orWhere('telefone', 'like', `%${q}%`));
   res.json(await s);
 }));
@@ -191,7 +195,7 @@ app.post('/api/simular', auth, h(async (req, res) => {
   const texto = String(req.body.texto || '').trim();
   if (!texto) return res.status(400).json({ erro: 'Escreva uma mensagem.' });
   const telefone = 'teste-' + String(req.body.telefone || '1').replace(/\D/g, '').slice(0, 15);
-  const r = await fluxo.receber({ telefone, nome: req.body.nome || 'Lead de teste', texto, wa_id: 'sim-' + crypto.randomUUID() });
+  const r = await fluxo.receber({ telefone, nome: req.body.nome || 'Lead de teste', texto, wa_id: 'sim-' + crypto.randomUUID(), simulado: true });
   const out = await fluxo.responder(r);
   res.json({ lead_id: r.lead_id, ...out });
 }));

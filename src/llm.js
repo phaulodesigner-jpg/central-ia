@@ -78,7 +78,39 @@ async function chamar({ system, user, effort = 'medium', schema = null, max_toke
 }
 
 // Analisa um arquivo (imagem, PDF ou vídeo) e devolve uma descrição em texto.
-async function analisarArquivo({ mime, base64, prompt }) {
+// Arquivos grandes (acima de ~18 MB) vão pela Files API do Gemini: envio em partes e processamento antes da leitura.
+async function enviarArquivoGemini(buf, mime, nome) {
+  const chave = process.env.GEMINI_API_KEY;
+  const base = 'https://generativelanguage.googleapis.com';
+  const ini = await fetch(`${base}/upload/v1beta/files`, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': chave, 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start', 'X-Goog-Upload-Header-Content-Length': String(buf.length), 'X-Goog-Upload-Header-Content-Type': mime, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ file: { display_name: String(nome || 'referencia').slice(0, 120) } }),
+  });
+  const url = ini.headers.get('x-goog-upload-url');
+  if (!ini.ok || !url) throw new Error(`Gemini Files: não iniciou o envio (${ini.status})`);
+  const up = await fetch(url, { method: 'POST', headers: { 'Content-Length': String(buf.length), 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' }, body: buf });
+  const j = await up.json().catch(() => ({}));
+  let f = j.file;
+  if (!up.ok || !f?.name) throw new Error(`Gemini Files: envio falhou (${j.error?.message || up.status})`);
+  for (let i = 0; f.state === 'PROCESSING' && i < 50; i++) {
+    await espera(4000);
+    f = await (await fetch(`${base}/v1beta/${f.name}`, { headers: { 'x-goog-api-key': chave } })).json();
+  }
+  if (f.state !== 'ACTIVE') throw new Error(`Gemini Files: o arquivo não ficou pronto para leitura (${f.state || 'sem estado'})`);
+  return f.uri;
+}
+
+async function analisarArquivo({ mime, base64, buffer, nome, prompt }) {
+  if (buffer && !base64) {
+    if (provedor() !== 'gemini') throw new Error('arquivos acima de 18 MB só são analisados com o Gemini');
+    const uri = await enviarArquivoGemini(buffer, mime, nome);
+    return gerarComPartes([{ file_data: { mime_type: mime, file_uri: uri } }, { text: prompt }]);
+  }
+  return analisarInline({ mime, base64, prompt });
+}
+
+async function analisarInline({ mime, base64, prompt }) {
   const p = provedor();
   if (!p) throw new Error('IA não configurada');
   if (p === 'claude') {
@@ -94,12 +126,16 @@ async function analisarArquivo({ mime, base64, prompt }) {
     if (r.stop_reason === 'refusal') throw new Error('a IA recusou este arquivo');
     return r.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
   }
+  return gerarComPartes([{ inline_data: { mime_type: mime, data: base64 } }, { text: prompt }]);
+}
+
+async function gerarComPartes(parts) {
   let ultimoErro;
   for (const modelo of MODELOS_GEMINI()) {
     for (let tentativa = 0; ; tentativa++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: base64 } }, { text: prompt }] }], generationConfig: { maxOutputTokens: 4096 } }),
+        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { maxOutputTokens: 4096 } }),
       });
       if ((r.status === 429 || r.status >= 500) && tentativa < 3) { await espera(Math.min(60000, 8000 * 2 ** tentativa)); continue; }
       const j = await r.json().catch(() => ({}));

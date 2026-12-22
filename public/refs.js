@@ -40,7 +40,7 @@
       const thumb = t === 'imagem' ? `<img src="${esc(src)}" alt="" loading="lazy">` : t === 'pdf' ? '<b class="rf-ic">PDF</b>' : '<b class="rf-ic">▶</b>';
       const st = local ? (a._erro ? `<em class="rf-er">${esc(a._erro)}</em>` : a._prog != null ? `enviando ${Math.round(a._prog * 100)}%` : dono ? 'na fila' : 'enviado ao salvar')
         : a.status === 'enviando' ? 'enviando…' : a.status === 'analisando' ? '<span class="rf-an">analisando…</span>'
-        : a.status === 'pronto' ? '<span class="rf-ok">✓ analisada pela IA</span>' : a.status === 'sem_analise' ? 'grande demais para análise'
+        : a.status === 'pronto' ? '<span class="rf-ok">✓ analisada pela IA</span>' : a.liberado && a.status !== 'pronto' ? 'seguindo sem análise (decisão sua)' : a.status === 'sem_analise' ? 'sem análise automática'
         : `<em class="rf-er">não analisada</em> <button type="button" class="rf-lk" data-re="${a.id}">tentar de novo</button>`;
       return `<div class="rf-item"><a class="rf-th" ${local ? '' : `href="${esc(src)}" target="_blank" rel="noopener"`} title="${esc(a.nome)}">${thumb}</a>
         <button type="button" class="rf-x" data-rm="${local ? 'f' + a._k : a.id}" aria-label="Remover ${esc(a.nome)}">×</button>

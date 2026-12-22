@@ -81,7 +81,7 @@ module.exports = function rotas(app, { auth, h }) {
       agentes: AGENTES.map(a => ({ ...a, ocupado: ocupados[a.id] || [], entregas: Number(contagem.find(c => c.agente === a.id)?.n || 0) })),
       kpis: {
         em_producao: ativas.length,
-        aguardando: demandas.filter(d => d.etapa === 'aprovacao').length,
+        aguardando: demandas.filter(d => ['aprovacao', 'decisao'].includes(d.etapa)).length,
         entregues: demandas.filter(d => d.etapa === 'entregue').length,
         agentes_ativos: Object.keys(ocupados).length,
       },
@@ -97,6 +97,7 @@ module.exports = function rotas(app, { auth, h }) {
       cliente: d.cliente_id ? await db('clientes').where({ id: d.cliente_id }).first() : null,
       tarefas: await db('tarefas').where({ demanda_id: d.id }).orderBy('id'),
       registros: await db('registros').where({ demanda_id: d.id }).orderBy('id'),
+      bloqueios: d.etapa === 'decisao' ? await anexos.bloqueios(d) : [],
     });
   }));
 
@@ -186,6 +187,18 @@ module.exports = function rotas(app, { auth, h }) {
     const id = Number(req.params.id);
     await db('anexos').where({ id, status: 'enviando' }).update({ status: 'analisando' });
     waitUntil(anexos.analisar(id).then(() => acionar(req)).catch(e => console.error('anexo:', e)));
+    res.json({ ok: true });
+  }));
+  // Decisões do CEO quando a equipe pausa: entrega sem parecer/no limite de versões e referência sem análise.
+  app.post('/api/estudio/tarefas/:id/decidir', auth, h(async (req, res) => {
+    const acao = req.body?.acao === 'aprovar' ? 'aprovar' : 'refazer';
+    const d = await motor.decidirTarefa(Number(req.params.id), acao, req.body?.comentario, req.user?.email);
+    acionar(req);
+    res.json({ ok: true, etapa: d?.etapa });
+  }));
+  app.post('/api/estudio/anexos/:id/liberar', auth, h(async (req, res) => {
+    await anexos.liberar(Number(req.params.id), req.user?.email);
+    acionar(req);
     res.json({ ok: true });
   }));
   app.post('/api/estudio/anexos/:id/reanalisar', auth, h(async (req, res) => {

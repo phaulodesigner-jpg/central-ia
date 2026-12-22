@@ -393,10 +393,10 @@ document.addEventListener('click',async e=>{
 
 
 // ---- estúdio ----
-const ETAPA={planejamento:'Briefing',estrategia:'Estratégia',conceito:'Criação',execucao:'Criação',revisao:'Revisão',auditoria:'Auditoria',producao:'Entregue',aprovacao:'Sua aprovação',entregue:'Entregue',erro:'Parada'};
+const ETAPA={planejamento:'Briefing',estrategia:'Estratégia',conceito:'Criação',execucao:'Criação',revisao:'Revisão',auditoria:'Auditoria',producao:'Entregue',aprovacao:'Sua aprovação',decisao:'Sua aprovação',entregue:'Entregue',erro:'Parada'};
 const COLS=['Briefing','Estratégia','Criação','Revisão','Auditoria','Sua aprovação','Entregue'];
 const ORDEM=['planejamento','estrategia','conceito','execucao','revisao','auditoria','aprovacao','producao','entregue'];
-const NOME_ETAPA={planejamento:'Plano do Diretor Geral',estrategia:'Estratégia e pesquisa',conceito:'Direção criativa',execucao:'Execução dos especialistas',revisao:'Revisões setoriais',auditoria:'Auditoria de qualidade',aprovacao:'Sua aprovação',producao:'Produção do material',entregue:'Entregue'};
+const NOME_ETAPA={planejamento:'Plano do Diretor Geral',estrategia:'Estratégia e pesquisa',conceito:'Direção criativa',execucao:'Execução dos especialistas',revisao:'Revisões setoriais',auditoria:'Auditoria de qualidade',aprovacao:'Sua aprovação',decisao:'Precisa da sua decisão',producao:'Produção do material',entregue:'Entregue'};
 let E={agentes:[]};const nomeAg=id=>id==='ceo'?'Você (CEO)':(E.agentes.find(a=>a.id===id)?.nome||id);
 function md(t){
   const L=esc(t).split('\n');let o='',lst=false,pre=false;
@@ -434,14 +434,14 @@ let dmUlt='',abertos=new Set();
 async function demanda(id){
   let d;try{d=await api('/api/estudio/demandas/'+id)}catch(x){$('dmBody').innerHTML=`<p class="err">${esc(x.message)}</p>`;return}
   if(!E.agentes.length)try{E=await api('/api/estudio')}catch{}
-  const assin=JSON.stringify([d.demanda.etapa,d.demanda.atualizado_em,d.tarefas.map(t=>[t.status,t.versao]),d.registros.length,d.demanda.pecas?.narracao,!!d.demanda.pecas]);
+  const assin=JSON.stringify([(d.bloqueios||[]).map(a=>a.status),d.demanda.etapa,d.demanda.atualizado_em,d.tarefas.map(t=>[t.status,t.versao]),d.registros.length,d.demanda.pecas?.narracao,!!d.demanda.pecas]);
   if(assin===dmUlt)return;dmUlt=assin;
   document.querySelectorAll('#dmBody details[data-k]').forEach(x=>x.open?abertos.add(x.dataset.k):abertos.delete(x.dataset.k));
-  const D=d.demanda,i=ORDEM.indexOf(D.etapa==='conceito'?'conceito':D.etapa),A=D.auditoria;
+  const D=d.demanda,i=ORDEM.indexOf(D.etapa==='decisao'?(D.retomar||'planejamento'):D.etapa),A=D.auditoria;
   const bloco=(k,t,c)=>c?`<details class="tk" data-k="${k}" ${abertos.has(k)?'open':''}><summary>${t}</summary><div class="md">${md(c)}</div></details>`:'';
-  const tag=s=>({pendente:['Na fila','mu'],feito:['Em revisão','warn'],ajuste:['Em ajuste','bad'],aprovado:['Aprovada','']})[s]||[s,'mu'];
+  const tag=s=>({pendente:['Na fila','mu'],feito:['Em revisão','warn'],ajuste:['Em ajuste','bad'],aprovado:['Aprovada',''],decisao:['Aguardando você','warn']})[s]||[s,'mu'];
   $('dmBody').innerHTML=`<p style="margin:0 0 12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><a href="#estudio" style="color:var(--ac)">← Voltar ao quadro</a><button type="button" class="btn danger sm" id="dmApagar">Apagar demanda</button></p>
-  <div class="card" style="margin-bottom:16px"><h3>${esc(D.titulo)} <span class="tag ${D.etapa==='erro'?'bad':D.etapa==='aprovacao'?'warn':''}">${esc(NOME_ETAPA[D.etapa]||'Parada por erro')}</span></h3>
+  <div class="card" style="margin-bottom:16px"><h3>${esc(D.titulo)} <span class="tag ${D.etapa==='erro'?'bad':['aprovacao','decisao'].includes(D.etapa)?'warn':''}">${esc(NOME_ETAPA[D.etapa]||'Parada por erro')}</span></h3>
    <p class="note" style="margin:0">${esc(d.cliente?.nome||'Sem cliente')}${D.prazo?' · prazo '+esc(D.prazo):''} · criada em ${hora(D.criado_em)}</p>
    <ol class="passos">${ORDEM.filter(x=>x!=='conceito').map((x,j)=>{const jj=ORDEM.indexOf(x);return `<li class="${D.etapa==='erro'?'':jj<i?'feito':(jj===i||(x==='execucao'&&D.etapa==='conceito'))?'agora':''}">${NOME_ETAPA[x]}</li>`}).join('')}</ol>
    ${ORDEM.includes(D.etapa)&&!['aprovacao','entregue'].includes(D.etapa)?'<span class="vivo">a equipe está trabalhando nesta demanda</span>':''}</div>
@@ -449,6 +449,14 @@ async function demanda(id){
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn go" id="dmOk">Aprovar entrega</button></div>
     <label for="dmAj">Ou peça ajustes</label><textarea id="dmAj" class="sm" placeholder="Descreva o que a equipe deve mudar."></textarea>
     <button class="btn" id="dmAjB" style="margin-top:8px">Pedir ajustes</button></div>`:''}
+  ${D.etapa==='decisao'?`<div class="dec" style="border-color:#f5b942;background:#f5b94212"><h3>A equipe pausou e precisa da sua decisão</h3><p class="note">${esc(D.bloqueio||'')}</p>
+    ${d.tarefas.filter(t=>t.status==='decisao').map(t=>`<div class="tk"><header><b>${esc(nomeAg(t.agente))}</b><span class="tag warn">versão ${t.versao||1}</span></header><p class="coment">${esc(t.comentario||'')}</p>
+      ${t.saida?`<details data-k="dd${t.id}" ${abertos.has('dd'+t.id)?'open':''}><summary>Ver entrega</summary><div class="md">${md(t.saida)}</div></details>`:''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn go sm" data-tdec="${t.id}" data-acao="aprovar">Aprovar como está</button></div>
+      <label for="tdj${t.id}">Ou peça uma nova versão</label><textarea id="tdj${t.id}" class="sm" placeholder="O que deve mudar nesta entrega?"></textarea>
+      <button type="button" class="btn sm" data-tdec="${t.id}" data-acao="refazer" style="margin-top:6px">Pedir nova versão</button></div>`).join('')}
+    ${(d.bloqueios||[]).map(a=>`<div class="tk"><header><b>${esc(a.nome)}</b><span class="tag bad">${a.status==='erro'?'análise falhou':a.status==='sem_analise'?'sem análise':'envio travado'}</span></header>${a.erro?`<p class="coment">${esc(a.erro)}</p>`:''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn go sm" data-arean="${a.id}">Analisar de novo</button><button type="button" class="btn sm" data-alib="${a.id}">Seguir sem esta análise</button></div></div>`).join('')}</div>`:''}
   ${D.etapa==='erro'?`<div class="dec" style="border-color:#ff7a90;background:#ff4d6d12"><h3>Demanda parada</h3><p class="note">${esc(D.erro)}</p><button class="btn go" id="dmRet">Retomar</button></div>`:''}
   ${D.etapa==='entregue'&&A?`<div class="dec"><h3>Entrega aprovada</h3><div class="md">${md(A.resumo_executivo)}</div></div>`:''}
   ${D.etapa==='producao'?`<div class="card" style="margin-bottom:16px"><h3>Material final <span class="vivo">em produção</span></h3><p class="note">O Diretor de Arte está finalizando as artes e a narração do motion. Em poucos minutos o material aparece aqui e na aba Projetos.</p></div>`
@@ -479,6 +487,10 @@ async function demanda(id){
   if($('dmRefazer'))$('dmRefazer').onclick=async()=>{const b=$('dmRefazer');b.disabled=true;b.textContent='O Diretor de Arte está finalizando as peças…';try{await api(`/api/estudio/demandas/${id}/pecas`,{method:'POST'});b.textContent='Gravando a narração…';await gerarVoz();toast('Material pronto');dmUlt='';demanda(id)}catch(x){toast(x.message);b.disabled=false;b.textContent='Tentar de novo'}};
   if($('dmOk'))$('dmOk').onclick=()=>dec('aprovar');
   if($('dmAjB'))$('dmAjB').onclick=()=>dec('ajustar');
+  document.querySelectorAll('[data-tdec]').forEach(b=>b.onclick=async()=>{const acao=b.dataset.acao,tid=b.dataset.tdec;b.disabled=true;
+    try{await api(`/api/estudio/tarefas/${tid}/decidir`,{method:'POST',body:{acao,comentario:$('tdj'+tid)?.value||''}});toast(acao==='aprovar'?'Entrega aprovada por você':'Nova versão pedida');dmUlt='';demanda(id)}catch(x){toast(x.message);b.disabled=false}});
+  document.querySelectorAll('[data-arean]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Analisando…';try{await api(`/api/estudio/anexos/${b.dataset.arean}/reanalisar`,{method:'POST'});toast('Análise iniciada. A demanda segue sozinha quando terminar.')}catch(x){toast(x.message);b.disabled=false}});
+  document.querySelectorAll('[data-alib]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api(`/api/estudio/anexos/${b.dataset.alib}/liberar`,{method:'POST'});toast('Decisão registrada. A equipe segue sem esta análise.');dmUlt='';demanda(id)}catch(x){toast(x.message);b.disabled=false}});
   if($('dmRet'))$('dmRet').onclick=async()=>{try{await api(`/api/estudio/demandas/${id}/retomar`,{method:'POST'});dmUlt='';demanda(id)}catch(x){toast(x.message)}};
   document.querySelectorAll('[data-cp]').forEach(b=>b.onclick=()=>{const t=d.tarefas.find(x=>x.id===Number(b.dataset.cp));navigator.clipboard?.writeText(t.saida).then(()=>toast('Texto copiado'))});
 }
@@ -598,21 +610,22 @@ async function detalhe(id,silencioso){
 
 // ---- testar ----
 let tId=null,tTel=String(Date.now()).slice(-8);
+let tSim=[];
 async function tLeadView(){
   if(!tId){$('tChat').innerHTML='<p class="note">Ex.: "Oi! Vi o anúncio de vocês. Quanto custa?"</p>';return}
   const d=await api('/api/leads/'+tId),L=d.lead;
   $('tChat').innerHTML=d.mensagens.map(m=>`<div class="tcm ${m.direcao==='entrada'?'saida':''}">${esc(m.texto)}<time>${m.direcao==='entrada'?'Você (lead)':'SDR de IA'}${m.tempo_ms?` · ${(m.tempo_ms/1000).toFixed(1).replace('.',',')} s`:''}</time></div>`).join('');
   $('tChat').scrollTop=1e9;
   $('tLead').innerHTML=`<h3>Lead de teste <span class="tag">${esc(L.etapa)}</span></h3><p style="font:700 32px Inter,system-ui,sans-serif;margin:0;color:var(--ac)">${L.pontuacao}</p><p class="note">Pontuação de qualificação</p>`+
-   [['Nome',L.nome],['Empresa',L.empresa],['Necessidade',L.necessidade],['Volume',L.volume],['Resumo',L.resumo],['Reunião',d.reunioes.map(r=>quando(r.inicio)).join(', ')]].map(r=>`<div class="row"><div>${r[0]}<small>${esc(r[1]||'—')}</small></div></div>`).join('');
+   [['Nome',L.nome],['Empresa',L.empresa],['Necessidade',L.necessidade],['Volume',L.volume],['Resumo',L.resumo],['Reunião',d.reunioes.map(r=>quando(r.inicio)+(r.status==='simulada'?' (simulada, fora da sua agenda)':'')).join(', ')],['Na operação real',(tSim||[]).join(' · ')]].map(r=>`<div class="row"><div>${r[0]}<small>${esc(r[1]||'—')}</small></div></div>`).join('');
 }
 $('tForm').addEventListener('submit',async e=>{e.preventDefault();const t=$('tIn').value.trim();if(!t)return;
   $('tIn').value='';$('tErr').textContent='';$('tBtn').disabled=true;
   $('tChat').insertAdjacentHTML('beforeend',`<div class="tcm saida">${esc(t)}</div><p class="note" id="tDig">SDR de IA digitando…</p>`);$('tChat').scrollTop=1e9;
-  try{const r=await api('/api/simular',{method:'POST',body:{texto:t,telefone:tTel}});tId=r.lead_id;if(r.erro)$('tErr').textContent='A IA não respondeu: '+r.erro}
+  try{const r=await api('/api/simular',{method:'POST',body:{texto:t,telefone:tTel}});tId=r.lead_id;tSim=r.aconteceria||[];if(r.erro)$('tErr').textContent='A IA não respondeu: '+r.erro}
   catch(x){$('tErr').textContent=x.message}
   $('tBtn').disabled=false;tLeadView()});
-$('tNovo').addEventListener('click',()=>{tId=null;tTel=String(Date.now()).slice(-8);$('tLead').innerHTML='<h3>Lead de teste</h3><p class="note">Os dados coletados aparecem aqui.</p>';tLeadView()});
+$('tNovo').addEventListener('click',()=>{tId=null;tSim=[];tTel=String(Date.now()).slice(-8);$('tLead').innerHTML='<h3>Lead de teste</h3><p class="note">Os dados coletados aparecem aqui.</p>';tLeadView()});
 
 // ---- config ----
 async function config(){

@@ -8,23 +8,27 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
 
 async function salvarSaida(lead_id, texto, autor, tempo_ms) {
   let wa_id = null;
-  const r = await wa.enviarTexto((await db('leads').where({ id: lead_id }).first()).telefone, texto);
-  wa_id = r.id || null;
+  const lead = await db('leads').where({ id: lead_id }).first();
+  if (!lead.teste) { // simulações nunca chegam ao provedor de envio
+    const r = await wa.enviarTexto(lead.telefone, texto);
+    wa_id = r.id || null;
+  }
   await db('mensagens').insert({ lead_id, direcao: 'saida', autor, texto, wa_id, tempo_ms: tempo_ms ?? null });
 }
 
-async function receber({ telefone, nome, texto, wa_id }) {
+async function receber({ telefone, nome, texto, wa_id, simulado = false }) {
   if (wa_id && (await db('mensagens').where({ wa_id }).first())) return { duplicada: true };
   let lead = await db('leads').where({ telefone }).first();
+  if (lead && !!lead.teste !== !!simulado) throw Object.assign(new Error('Conversa de teste e conversa real não se misturam.'), { status: 400 });
   if (!lead) {
-    await db('leads').insert({ telefone, nome: nome || null, etapa: 'Novo', pontuacao: 0 });
+    await db('leads').insert({ telefone, nome: nome || null, etapa: 'Novo', pontuacao: 0, teste: !!simulado });
     lead = await db('leads').where({ telefone }).first();
-    await evento('vendas', `Novo lead no WhatsApp: ${nome || telefone}`);
+    if (!simulado) await evento('vendas', `Novo lead no WhatsApp: ${nome || telefone}`);
   }
   const t0 = Date.now();
   const ins = await db('mensagens').insert({ lead_id: lead.id, direcao: 'entrada', autor: 'lead', texto, wa_id: wa_id || null }, ['id']);
   const msg_id = typeof ins[0] === 'object' ? ins[0].id : ins[0];
-  wa.marcarLida(wa_id);
+  if (!simulado) wa.marcarLida(wa_id);
   return { lead_id: lead.id, msg_id, t0 };
 }
 
@@ -64,6 +68,7 @@ async function responder({ lead_id, msg_id, t0 }) {
   const quem = lead.empresa || lead.nome || lead.telefone;
 
   await salvarSaida(lead_id, j.resposta, 'ia', Date.now() - t0);
+  if (lead.teste) return simulacao(lead_id, j); // teste: nada de eventos, agenda, aprovações ou envios
   if (historico.filter(m => m.direcao === 'saida').length === 0) await evento('vendas', `SDR de IA respondeu ${quem} em ${Math.round((Date.now() - t0) / 1000)} s`);
 
   if (j.etapa === 'Qualificado' && antes !== 'Qualificado' && antes !== 'Reunião marcada' && (await agenteAtivo('Qualificador')))
@@ -83,6 +88,20 @@ async function responder({ lead_id, msg_id, t0 }) {
     await evento('vendas', `SDR de IA pediu sua ajuda na conversa com ${quem}`);
   }
   return { ok: true, resposta: j.resposta };
+}
+
+// Resultado de uma simulação: o que aconteceria, sem tocar em agenda, aprovações, indicadores ou WhatsApp.
+async function simulacao(lead_id, j) {
+  if (j.reuniao_inicio && !(await db('reunioes').where({ lead_id }).whereIn('status', ['marcada', 'simulada']).first()))
+    await db('reunioes').insert({ lead_id, inicio: j.reuniao_inicio, descricao: j.resumo, status: 'simulada' });
+  return {
+    ok: true, resposta: j.resposta, simulacao: true,
+    aconteceria: [
+      j.reuniao_inicio ? `Reunião seria marcada: ${agenda.rotulo(j.reuniao_inicio)} (nada foi criado na sua agenda)` : null,
+      j.proposta ? 'Uma proposta iria para a sua aprovação' : null,
+      j.precisa_humano ? 'A IA pediria que você assumisse a conversa' : null,
+    ].filter(Boolean),
+  };
 }
 
 async function decidirAprovacao(id, acao, usuario) {

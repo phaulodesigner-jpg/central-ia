@@ -89,18 +89,34 @@ Se for um vídeo, inclua ritmo, cortes, movimento e áudio.`;
 async function analisar(id) {
   const a = await db('anexos').where({ id }).first();
   if (!a) return;
-  if (a.tamanho > LIMITE_ANALISE) {
-    return db('anexos').where({ id }).update({ status: 'sem_analise', analise: 'Arquivo grande demais para a análise automática (até 18 MB). A equipe vê apenas o nome e o tipo.' });
-  }
-  await db('anexos').where({ id }).update({ status: 'analisando' });
+  await db('anexos').where({ id }).update({ status: 'analisando', erro: null });
   try {
     const buf = await bytes(a);
     if (!buf?.length) throw new Error('arquivo vazio');
-    const txt = await llm.analisarArquivo({ mime: a.mime, base64: buf.toString('base64'), prompt: PROMPT + `\nNome do arquivo: ${a.nome}` });
+    const prompt = PROMPT + `\nNome do arquivo: ${a.nome}`;
+    const txt = buf.length > LIMITE_ANALISE
+      ? await llm.analisarArquivo({ mime: a.mime, buffer: buf, nome: a.nome, prompt })
+      : await llm.analisarArquivo({ mime: a.mime, base64: buf.toString('base64'), prompt });
     await db('anexos').where({ id }).update({ status: 'pronto', analise: String(txt).slice(0, 4000), erro: null });
   } catch (e) {
     await db('anexos').where({ id }).update({ status: 'erro', erro: String(e.message).slice(0, 300) });
   }
+  await retomarDemandas(a);
+}
+
+// Depois de uma análise ou liberação, retoma as demandas que estavam paradas por esta referência.
+async function retomarDemandas(a) {
+  const motor = require('./motor');
+  const ds = await db('demandas').where({ etapa: 'decisao' }).andWhere(q => { if (a.demanda_id) q.orWhere({ id: a.demanda_id }); if (a.cliente_id) q.orWhere({ cliente_id: a.cliente_id }); if (!a.demanda_id && !a.cliente_id) q.whereRaw('1 = 0'); });
+  for (const d of ds) await motor.liberarSePuder(d.id);
+}
+
+// Seguir sem a análise: decisão registrada do CEO.
+async function liberar(id, usuario) {
+  const a = await db('anexos').where({ id }).first();
+  if (!a) throw erro400('Referência não encontrada.');
+  await db('anexos').where({ id }).update({ liberado: true, erro: a.erro, analise: a.analise || `Sem análise automática. O CEO (${usuario || 'CEO'}) autorizou seguir apenas com o nome e o tipo do arquivo.` });
+  await retomarDemandas(a);
 }
 
 async function remover(id) {
@@ -112,7 +128,7 @@ async function remover(id) {
   await db('anexos').where({ id }).del();
 }
 
-const CAMPOS = ['id', 'cliente_id', 'demanda_id', 'nome', 'mime', 'tamanho', 'status', 'analise', 'erro', 'criado_em'];
+const CAMPOS = ['id', 'cliente_id', 'demanda_id', 'nome', 'mime', 'tamanho', 'status', 'analise', 'erro', 'liberado', 'criado_em'];
 const listar = filtro => db('anexos').where(filtro).select(CAMPOS).orderBy('id');
 
 // Texto das referências para o contexto dos agentes.
@@ -123,12 +139,23 @@ async function contexto(d) {
     `• ${a.nome} (${a.mime.split('/')[0] === 'image' ? 'imagem' : a.mime === 'application/pdf' ? 'PDF' : 'vídeo'}, ${a.demanda_id ? 'desta demanda' : 'do cliente'})${a.analise ? ':\n' + a.analise : ''}`).join('\n');
 }
 
-// Demanda espera as referências terminarem de subir e de ser analisadas (até 5 minutos).
+const doEscopo = d => q => { q.where({ demanda_id: d.id }); if (d.cliente_id) q.orWhere({ cliente_id: d.cliente_id }); };
+const ESPERA_MIN = 10;
+
+// Referências que impedem a demanda de seguir: análise com erro, sem análise ou envio travado, sem liberação do CEO.
+async function bloqueios(d) {
+  const travado = new Date(Date.now() - ESPERA_MIN * 60000);
+  return db('anexos').where(doEscopo(d)).andWhere(q => q.whereNull('liberado').orWhere('liberado', false))
+    .andWhere(q => q.whereIn('status', ['erro', 'sem_analise']).orWhere(w => w.whereIn('status', ['enviando', 'analisando']).andWhere('criado_em', '<=', travado)))
+    .select(CAMPOS).orderBy('id');
+}
+
+// Demanda espera as referências terminarem de subir e de ser analisadas (até 10 minutos; depois, vira bloqueio).
 async function pendentes(d) {
-  const limite = new Date(Date.now() - 5 * 60000);
+  const limite = new Date(Date.now() - ESPERA_MIN * 60000);
   const r = await db('anexos').where(q => { q.where({ demanda_id: d.id }); if (d.cliente_id) q.orWhere({ cliente_id: d.cliente_id }); })
     .whereIn('status', ['enviando', 'analisando']).andWhere('criado_em', '>', limite).count('* as n').first();
   return Number(Object.values(r)[0]) > 0;
 }
 
-module.exports = { criar, salvarNoBanco, bytes, linkTemporario, analisar, remover, listar, contexto, pendentes, modo, LIMITE_BANCO };
+module.exports = { criar, salvarNoBanco, bytes, linkTemporario, analisar, liberar, remover, listar, contexto, pendentes, bloqueios, modo, LIMITE_BANCO };

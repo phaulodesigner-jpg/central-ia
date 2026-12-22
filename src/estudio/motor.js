@@ -74,6 +74,13 @@ const SCHEMA_PLANO = {
 
 async function planejamento(d) {
   if (await anexos.pendentes(d)) { d._adiar = true; return; } // espera as referências serem analisadas
+  const travadas = await anexos.bloqueios(d);
+  if (travadas.length) { // referência sem análise válida: não seguir só com o nome do arquivo
+    await atualizar(d.id, { etapa: 'decisao', retomar: 'planejamento', bloqueio: `Referência sem análise: ${travadas.map(a => a.nome).join(', ').slice(0, 300)}. Reanalise ou autorize seguir sem ela.` });
+    await registrar(d.id, 'gerente_projetos', `Pausou a demanda: ${travadas.length === 1 ? '1 referência ficou' : travadas.length + ' referências ficaram'} sem análise`);
+    await evento('estudio', `Decisão necessária: ${d.titulo}`);
+    return;
+  }
   const ag = POR_ID.diretor_geral;
   const equipe = EXECUCAO.map(id => `- ${id}: ${POR_ID[id].nome} — ${POR_ID[id].missao}`).join('\n');
   const p = await chamar({
@@ -166,19 +173,65 @@ async function revisao(d) {
       schema: SCHEMA_REVISAO, effort: 'low',
     });
     for (const t of ts) {
-      const p = r.pareceres.find(x => x.tarefa_id === t.id);
-      const ok = !p || p.aprovado || t.versao >= MAX_VERSOES;
-      const upd = { status: ok ? 'aprovado' : 'ajuste', comentario: p?.comentario || '', atualizado_em: db.fn.now() };
-      if (rid === 'revisor' && p?.texto_corrigido && p.texto_corrigido.length > 0.5 * (t.saida || '').length) upd.saida = p.texto_corrigido;
+      const p = (r.pareceres || []).find(x => Number(x.tarefa_id) === Number(t.id));
+      const nome = POR_ID[t.agente].nome;
+      // Só um parecer favorável explícito aprova. Parecer ausente ou reprovação no limite de versões vão para a decisão do CEO.
+      let status, comentario, texto;
+      if (!p) { status = 'decisao'; comentario = 'O revisor não emitiu parecer sobre esta entrega.'; texto = `Não emitiu parecer sobre ${nome}: precisa da decisão do CEO`; }
+      else if (p.aprovado === true) { status = 'aprovado'; comentario = p.comentario || ''; texto = `Aprovou: ${nome}`; }
+      else if (t.versao >= MAX_VERSOES) { status = 'decisao'; comentario = `Reprovada na ${t.versao}ª versão: ${p.comentario}`; texto = `Reprovou ${nome} pela ${t.versao}ª vez: precisa da decisão do CEO`; }
+      else { status = 'ajuste'; comentario = p.comentario || ''; texto = `Pediu ajustes para ${nome}: ${p.comentario}`; }
+      const upd = { status, comentario, atualizado_em: db.fn.now() };
+      if (status === 'aprovado' && rid === 'revisor' && p?.texto_corrigido && p.texto_corrigido.length > 0.5 * (t.saida || '').length) upd.saida = p.texto_corrigido;
       await db('tarefas').where({ id: t.id }).update(upd);
-      await registrar(d.id, rid, ok ? `Aprovou: ${POR_ID[t.agente].nome}${p && !p.aprovado ? ' (limite de ajustes atingido)' : ''}` : `Pediu ajustes para ${POR_ID[t.agente].nome}: ${p.comentario}`);
+      await registrar(d.id, rid, texto);
     }
   }
-  const ajustes = await db('tarefas').where({ demanda_id: d.id, status: 'ajuste' }).count('* as n').first();
-  if (Number(Object.values(ajustes)[0]) > 0) {
+  await seguirAposRevisao(d);
+}
+
+const contar = async q => Number(Object.values((await q.count('* as n').first()) || { n: 0 })[0] || 0);
+
+// Decide a próxima etapa depois da revisão: decisão do CEO, ajustes ou auditoria.
+async function seguirAposRevisao(d) {
+  const decisao = await contar(db('tarefas').where({ demanda_id: d.id, status: 'decisao' }));
+  if (decisao) {
+    await atualizar(d.id, { etapa: 'decisao', retomar: 'revisao', bloqueio: decisao === 1 ? '1 entrega precisa da sua decisão antes de seguir.' : `${decisao} entregas precisam da sua decisão antes de seguir.` });
+    await registrar(d.id, 'gerente_projetos', decisao === 1 ? 'Pausou a demanda: 1 entrega precisa da decisão do CEO' : `Pausou a demanda: ${decisao} entregas precisam da decisão do CEO`);
+    await evento('estudio', `Decisão necessária: ${d.titulo}`);
+    return;
+  }
+  if (await contar(db('tarefas').where({ demanda_id: d.id, status: 'ajuste' }))) {
     await registrar(d.id, 'gerente_projetos', 'Devolveu as tarefas com ajustes para os especialistas');
     await atualizar(d.id, { etapa: 'execucao' });
-  } else await atualizar(d.id, { etapa: 'auditoria' });
+  } else if (await contar(db('tarefas').where({ demanda_id: d.id, status: 'feito' }))) await atualizar(d.id, { etapa: 'revisao' });
+  else await atualizar(d.id, { etapa: 'auditoria' });
+}
+
+// O CEO decide uma entrega pausada: aprovar como está ou pedir uma nova versão.
+async function decidirTarefa(tarefa_id, acao, comentario, usuario) {
+  const t = await db('tarefas').where({ id: tarefa_id }).first();
+  if (!t || t.status !== 'decisao') throw Object.assign(new Error('Esta entrega não está aguardando decisão.'), { status: 400 });
+  const txt = String(comentario || '').trim().slice(0, 2000);
+  if (acao === 'refazer' && !txt) throw Object.assign(new Error('Escreva o que deve mudar.'), { status: 400 });
+  const nome = POR_ID[t.agente]?.nome || t.agente;
+  if (acao === 'aprovar') await db('tarefas').where({ id: t.id }).update({ status: 'aprovado', comentario: `Aprovada pelo CEO (${usuario || 'CEO'})${txt ? `: ${txt}` : ''}`, atualizado_em: db.fn.now() });
+  else await db('tarefas').where({ id: t.id }).update({ status: 'ajuste', comentario: `Pedido do CEO: ${txt}`, versao: Math.max(0, MAX_VERSOES - 1), atualizado_em: db.fn.now() });
+  await registrar(t.demanda_id, 'diretor_geral', acao === 'aprovar' ? `CEO aprovou ${nome} por decisão própria` : `CEO pediu nova versão de ${nome}`);
+  return liberarSePuder(t.demanda_id);
+}
+
+// Retoma uma demanda pausada quando não há mais nada aguardando o CEO.
+async function liberarSePuder(demanda_id) {
+  const d = await db('demandas').where({ id: demanda_id }).first();
+  if (!d || d.etapa !== 'decisao') return d;
+  if (await contar(db('tarefas').where({ demanda_id, status: 'decisao' }))) return d;
+  const anexos = require('./anexos');
+  if ((await anexos.bloqueios(d)).length) return d;
+  const volta = d.retomar || 'planejamento';
+  await atualizar(demanda_id, { bloqueio: null, retomar: null, etapa: volta });
+  if (volta === 'revisao') await seguirAposRevisao({ ...d, etapa: 'revisao' });
+  return db('demandas').where({ id: demanda_id }).first();
 }
 
 const SCHEMA_AUDITORIA = {
@@ -374,4 +427,4 @@ async function decidirCeo(demanda_id, acao, comentario, usuario) {
   await evento('estudio', `${usuario} pediu ajustes em: ${d.titulo}`);
 }
 
-module.exports = { trabalhar, decidirCeo, gerarPecas, gerarNarracao, personaSistema, ETAPAS_ATIVAS };
+module.exports = { trabalhar, decidirCeo, decidirTarefa, liberarSePuder, gerarPecas, gerarNarracao, personaSistema, ETAPAS_ATIVAS };
