@@ -37,6 +37,7 @@ Seus critérios de qualidade: ${ag.criterios.join('; ')}.
 Regras da agência:
 - Escreva em português do Brasil, com nível profissional de agência premium.
 - Use somente as informações do cliente e do briefing. Não invente dados, números de mercado, depoimentos, resultados ou fontes; quando faltar informação, assuma de forma explícita e sinalize.
+- Nunca use estatística, porcentagem ou número de pesquisa (ex.: "em 50 milissegundos", "70% da atenção") que não tenha fonte no briefing ou nas referências do cliente. Sem fonte, escreva a ideia de forma qualitativa.
 - Seja específico e acionável: entregue o trabalho pronto, não conselhos genéricos.
 - Vá direto ao trabalho: não se apresente, não repita seu cargo nem o nome da agência e não comente o que vai fazer. Comece pelo título da entrega.
 - O nome da agência nunca aparece nas peças do cliente.
@@ -257,7 +258,7 @@ async function auditoria(d) {
   const ag = POR_ID.auditor;
   const a = await chamar({
     system: personaSistema(ag),
-    user: `${await contexto(d)}\n\nAUDITE A ENTREGA COMPLETA antes de ir para o CEO. Aprove só se estiver pronta para o cliente; senão aponte os problemas por tarefa.\n\n${ts.map(t => `=== TAREFA ${t.id} — ${POR_ID[t.agente].nome}\nPedido: ${t.descricao}\n\n${t.saida}`).join('\n\n')}`,
+    user: `${await contexto(d)}\n\nAUDITE A ENTREGA COMPLETA antes de ir para o CEO. Aprove só se estiver pronta para o cliente; senão aponte os problemas por tarefa. Reprove qualquer estatística, porcentagem ou dado de pesquisa sem fonte no briefing ou nas referências (peça a troca por afirmação qualitativa) e qualquer entrega fora do que o briefing pediu (quantidade e formato).\n\n${ts.map(t => `=== TAREFA ${t.id} — ${POR_ID[t.agente].nome}\nPedido: ${t.descricao}\n\n${t.saida}`).join('\n\n')}`,
     schema: SCHEMA_AUDITORIA, effort: 'medium',
   });
   a.nota = Math.max(0, Math.min(10, a.nota | 0));
